@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.paperpeek" path="/org/gnome/shell/extensions/paperpeek/">
+    <key name="hotkey" type="s">
+      <default>'&lt;Control&gt;&lt;Alt&gt;p'</default>
+      <summary>Accelerator for showing the window below</summary>
+    </key>
+    <key name="restore-ms" type="i">
+      <range min="150" max="250"/>
+      <default>200</default>
+      <summary>Animation duration when closing the fold</summary>
+    </key>
+    <key name="exclude" type="s">
+      <default>''</default>
+      <summary>Comma-separated application IDs and window classes</summary>
+    </key>
+  </schema>
+</schemalist>

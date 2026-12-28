@@ -1,6 +1,6 @@
 # PaperPeek 验收记录
 
-本记录对应 [0.1.0 开发预览版 1](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.1)，构建提交 [bd52ac8](https://github.com/TudouXiang/PaperPeek/commit/bd52ac8e354f33fe03ea12d6e4973275710b0092)。[GitHub Actions 测试和打包记录](https://github.com/TudouXiang/PaperPeek/actions/runs/52245418129)保留了分平台运行结果。数字包含各自运行的共享核心测试，请勿相加作为独立用例数量。
+Windows、X11 和 macOS 数据对应 [0.1.0 开发预览版 1](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.1)，构建提交 [bd52ac8](https://github.com/TudouXiang/PaperPeek/commit/bd52ac8e354f33fe03ea12d6e4973275710b0092)。[GitHub Actions 测试和打包记录](https://github.com/TudouXiang/PaperPeek/actions/runs/52245418129)保留了分平台运行结果。数字包含各自运行的共享核心测试，请勿相加作为独立用例数量。GNOME 扩展单独构建和发布。
 
 ## 已经验证的内容
 
@@ -12,6 +12,21 @@
 | macOS 15 构建机 | 17 项通过 | Apple 芯片和 Intel 双架构构建，校验 Info.plist、临时签名、应用启动、快捷键映射、窗口筛选与几何。没有在授权的真实桌面操作 ScreenCaptureKit。 |
 
 已在未登录 GitHub 的情况下取回三个发布包及校验文件并比对 SHA-256。Windows 发布文件另经独立测试程序打开练习、预览下层、保存配置并退出。Linux 发布文件另经 Xvfb 桌面测试。打包时未包含测试窗口图像、用户配置或调试符号。
+
+### GNOME 48 Wayland
+
+在 Debian 13 的 GNOME Shell 48.7 嵌套 Wayland 会话中打包并安装扩展。三个原生 GTK 测试窗口分别代表文档、消息、便笺。完整操作序列包含 53 个检查点，使用 XTest 驱动容器内的外层 Xvfb，按颜色核对实际合成结果，按窗口名核对收到的点击与字符。测试范围包括普通窗口、最大化、四角拖动、实时更新、组合键分步释放、中键固定后继续输入、滚轮往返、长按拦截、关闭来源、失焦、停用和重新启用、设置页改键、系统冲突与排除项。它使用软件渲染和单个虚拟显示器，未覆盖实机显卡、混合缩放或其他 Shell 版本。
+
+以下命令在项目根目录的 Linux 环境运行。测试只接入自建的显示、设置和 D-Bus 会话，运行期间容器禁用网络。不要挂载宿主的显示、会话或 Docker 套接字。构建镜像需要访问 Debian 软件源。
+
+```sh
+docker build -t paperpeek-gnome -f tests/gnome/Containerfile tests/gnome
+docker run --rm --network=none --security-opt=no-new-privileges --shm-size=180m \
+  --mount type=bind,src="$PWD",dst=/source,readonly \
+  paperpeek-gnome bash /source/tests/gnome/run.sh
+```
+
+将已下载的扩展包放入项目的 `dist/`，在最后一行追加参数 `/source/dist/PaperPeek-gnome-48-wayland.zip` 即可跳过源代码打包，直接复验下载包。运行结束时打印 ZIP 的 SHA-256。
 
 ### Word 输入
 

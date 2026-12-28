@@ -83,3 +83,36 @@ jobs:
           path: dist/PaperPeek-*
           if-no-files-found: error
           compression-level: 0
+
+  wayland:
+    name: gnome-48-wayland
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build GNOME 48 test desktop
+        run: docker build -t paperpeek-gnome -f tests/gnome/Containerfile tests/gnome
+      - name: Pack, install and exercise native Wayland clients
+        run: |
+          mkdir -p dist
+          trap 'docker rm -f peek-test >/dev/null' EXIT
+          docker run --name peek-test --network=none --security-opt=no-new-privileges \
+            --shm-size=180m --mount type=bind,src="$PWD",dst=/source,readonly \
+            paperpeek-gnome bash /source/tests/gnome/run.sh
+          docker cp peek-test:/tmp/run-peek/paperpeek@tudouxiang.github.io.shell-extension.zip dist/
+          docker cp peek-test:/tmp/run-peek/results.xml dist/
+      - name: Keep test results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-gnome-48-wayland
+          path: dist/results.xml
+          if-no-files-found: error
+      - name: Keep the tested extension
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PaperPeek-gnome-48-wayland
+          path: dist/*.shell-extension.zip
+          if-no-files-found: error
+          compression-level: 0

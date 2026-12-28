@@ -7,7 +7,7 @@
 [![Desktop builds](https://github.com/TudouXiang/PaperPeek/actions/workflows/desktop.yml/badge.svg)](https://github.com/TudouXiang/PaperPeek/actions/workflows/desktop.yml)
 [![Preview 1](https://img.shields.io/badge/preview-0.1.0-006f64)](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.1)
 
-**开发预览版** · Windows 11、Linux X11、macOS 14+。当前以 Windows 为主要实测平台。推荐先用内置练习熟悉操作，再用无敏感信息的文档试用。
+**开发预览版** · Windows 11、Linux X11、GNOME 48 Wayland、macOS 14+。当前以 Windows 为主要实测平台。推荐先用内置练习熟悉操作，再用无敏感信息的文档试用。
 
 ## 下载
 
@@ -15,9 +15,10 @@
 | --- | --- |
 | [Windows 11 x64 便携包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/PaperPeek-windows-x64.zip) | 解压，打开 `PaperPeek.exe`，点击「打开练习」。程序未签名。 |
 | [Linux X11 x64 压缩包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/PaperPeek-linux-x11-x64.tar.gz) | 解压后运行 `./PaperPeek/bin/paperpeek`。基于 Ubuntu 24.04 构建，较老系统建议从源码编译。 |
+| [Linux GNOME 48 Wayland 扩展](https://github.com/TudouXiang/PaperPeek/releases/download/gnome-v0.1.0-preview.1/PaperPeek-gnome-48-wayland.zip) | 仅适用于 GNOME Shell 48。保留 ZIP，按下方说明安装。该扩展在桌面合成器内运行。 |
 | [macOS 14+ 通用包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/PaperPeek-macos-universal.zip) | 适用于 Apple 芯片和 Intel。将 `PaperPeek.app` 放入「应用程序」。仅有临时签名，未经 Apple 公证，系统可能阻止打开。 |
 
-下载页提供 [SHA-256 校验值](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/SHA256SUMS.txt)。查看 [本版本的测试范围、实测数据和复验方法](docs/acceptance.md)。
+下载页提供 [Windows、X11 和 macOS 校验值](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/SHA256SUMS.txt)和 [GNOME 扩展校验值](https://github.com/TudouXiang/PaperPeek/releases/download/gnome-v0.1.0-preview.1/SHA256SUMS.txt)。查看[测试范围、实测数据和复验方法](docs/acceptance.md)。
 
 ## 用半分钟试一遍
 
@@ -44,10 +45,11 @@
 ## 平台与设置
 
 - **Windows 11**　首次启动显示中文设置窗口。点击托盘图标可随时更改快捷键、恢复时长及要排除的进程名。右键可退出。配置文件位于 `%LOCALAPPDATA%\PaperPeek\settings.ini`。支持 `--settings`、`--demo` 和 `--background`。
-- **Linux**　在 X11 会话运行 `paperpeek`。修改 `$XDG_CONFIG_HOME/paperpeek/settings.ini`，默认是 `~/.config/paperpeek/settings.ini`，保存即重新加载。排除项使用 WM_CLASS。终端按 Ctrl + C 退出。原生 Wayland 窗口不在此后端的支持范围内。
+- **Linux X11**　在 X11 会话运行 `paperpeek`。修改 `$XDG_CONFIG_HOME/paperpeek/settings.ini`，默认是 `~/.config/paperpeek/settings.ini`，保存即重新加载。排除项使用 WM_CLASS。终端按 Ctrl + C 退出。
+- **Linux GNOME 48 Wayland**　使用独立的 Shell 扩展和中文设置页，排除项使用应用 ID 或窗口类名。仅在 GNOME Shell 48.7 的嵌套 Wayland 桌面实测。KDE Plasma 及其他 Wayland 合成器尚无对应后端。
 - **macOS 14+**　通过菜单栏进入设置。Ctrl 对应 Control，Alt 对应 Option。预览需要屏幕录制和辅助功能授权。排除项使用应用的 bundle ID。此后端需要真机交互验证。
 
-配置示例使用 UTF-8，排除项以英文逗号分隔。
+Windows 和 X11 的配置示例使用 UTF-8，排除项以英文逗号分隔。
 
 ```ini
 hotkey=Ctrl+Alt+P
@@ -57,6 +59,23 @@ exclude=
 
 快捷键应含 Ctrl 或 Alt，可选 Shift，搭配英文字母、数字或系统可用功能键。保留 F12 和 Alt + F4。修改时先注册新组合，检测到冲突会保留旧快捷键。系统或应用自己的局部快捷键未必能提前检测。恢复时长可设为 150 至 250 毫秒。
 
+### 安装 GNOME 48 扩展
+
+在下载目录打开终端，确认 `gnome-shell --version` 显示 48.x，且 `echo "$XDG_SESSION_TYPE"` 显示 `wayland`。请先核对下载包，扩展拥有与 GNOME Shell 相同的桌面访问权限。
+
+```sh
+gnome-extensions install ./PaperPeek-gnome-48-wayland.zip
+```
+
+保存工作后注销并重新登录，使 Shell 识别新扩展。然后运行以下命令，或在「扩展」应用中启用 PaperPeek 并打开设置。
+
+```sh
+gnome-extensions enable paperpeek@tudouxiang.github.io
+gnome-extensions prefs paperpeek@tudouxiang.github.io
+```
+
+需要停用时运行 `gnome-extensions disable paperpeek@tudouxiang.github.io`。停用后可用 `gnome-extensions uninstall paperpeek@tudouxiang.github.io` 卸载。无需同时运行 X11 程序。
+
 ## 隐私与边界
 
 PaperPeek 在本机运行。待机时不采集画面，预览结束时释放窗口图像资源。程序没有网络上传、录屏、音频录制或保存预览图片的功能。Windows 练习中输入的内容不会写入配置。
@@ -65,7 +84,7 @@ PaperPeek 在本机运行。待机时不采集画面，预览结束时释放窗�
 
 ## 构建与验证
 
-需要 CMake 3.20+ 和支持 C++20 的编译器。
+三个原生程序需要 CMake 3.20+ 和支持 C++20 的编译器。GNOME 扩展单独打包。
 
 **Windows** 使用 Visual Studio 的「使用 C++ 的桌面开发」工作负载，或安装 MinGW-w64。在项目根目录运行以下命令。使用 MinGW 时可在第一条命令中加 `-G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release`。
 
@@ -86,6 +105,8 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ./build/paperpeek
 ```
+
+**GNOME Shell 48** 在安装了 `gnome-extensions` 和 `glib-compile-schemas` 的环境运行 `sh scripts/pack-gnome.sh`。生成物位于 `dist/`。也可直接在 Linux Docker 中完成打包、安装和[隔离桌面测试](docs/acceptance.md#gnome-48-wayland)。
 
 **macOS** 使用带 macOS 14 或更新 SDK 的 Xcode 工具链。
 

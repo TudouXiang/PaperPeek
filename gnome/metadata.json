@@ -1,0 +1,9 @@
+{
+  "uuid": "paperpeek@tudouxiang.github.io",
+  "name": "PaperPeek",
+  "description": "按住 Ctrl+Alt+P 掀开前台窗口的一角。中键固定，滚轮切层，Esc 恢复。",
+  "shell-version": ["48"],
+  "version": 1,
+  "url": "https://github.com/TudouXiang/PaperPeek",
+  "settings-schema": "org.gnome.shell.extensions.paperpeek"
+}

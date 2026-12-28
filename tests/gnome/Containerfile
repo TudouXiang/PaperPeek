@@ -1,0 +1,8 @@
+FROM debian:trixie-slim
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    gnome-shell gjs gnome-settings-daemon-common gir1.2-adw-1 gir1.2-gtk-4.0 \
+    xwayland xvfb xauth dbus-x11 libgl1-mesa-dri libegl-mesa0 libglib2.0-bin \
+    xdotool x11-utils python3-gi gir1.2-gtk-3.0 python3-pil fonts-dejavu-core fonts-wqy-microhei \
+    && useradd --create-home --uid 1100 peek
+USER peek
+WORKDIR /tmp
