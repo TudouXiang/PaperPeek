@@ -210,6 +210,8 @@ export default class PaperPeek extends Extension {
         this._front = front;
         this._frame = frame;
         this._scroll = 0;
+        this._horizontal = this._lastHorizontal = 0;
+        this._swiped = false;
         this._consumed = new Set();
         this._pinned = this._closing = false;
         this._anchor = null;
@@ -313,6 +315,36 @@ export default class PaperPeek extends Extension {
         anim.start();
     }
 
+    _pin() {
+        this._pinned = true;
+        this._anchor = null;
+        if (this._opening) {
+            this._timeline?.stop();
+            this._draw(this._opening);
+            this._timeline = this._opening = null;
+        }
+        this._view.restrict(this._fold, this._frame, this._layers[this._index].bounds);
+    }
+
+    _horizontalScroll(amount) {
+        const now = GLib.get_monotonic_time() / 1000;
+        if (now - this._lastHorizontal >= 350) {
+            this._swiped = false;
+            this._horizontal = 0;
+        }
+        this._lastHorizontal = now;
+        if (this._swiped || this._anchor)
+            return;
+        this._horizontal += amount;
+        if (Math.abs(this._horizontal) < 1)
+            return;
+        this._swiped = true;
+        if (this._pinned)
+            this._close();
+        else
+            this._pin();
+    }
+
     _event(event) {
         const type = event.type();
         const stop = Clutter.EVENT_STOP;
@@ -363,10 +395,17 @@ export default class PaperPeek extends Extension {
                 return pass;
             const d = event.get_scroll_direction();
             const S = Clutter.ScrollDirection;
-            if (d === S.SMOOTH)
-                this._scroll += event.get_scroll_delta()[1];
-            else if (d === S.DOWN || d === S.UP)
-                this._scroll += d === S.DOWN ? 1 : -1;
+            const [dx, dy] = d === S.SMOOTH ? event.get_scroll_delta() : [
+                d === S.LEFT ? -1 : d === S.RIGHT ? 1 : 0,
+                d === S.UP ? -1 : d === S.DOWN ? 1 : 0,
+            ];
+            if (Math.abs(dx) > Math.abs(dy)) {
+                if (!covered)
+                    return pass;
+                this._horizontalScroll(dx);
+                return stop;
+            }
+            this._scroll += dy;
             const next = Math.min(this._layers.length - 1, Math.max(0, this._index + Math.trunc(this._scroll)));
             this._scroll %= 1;
             if (next !== this._index)
@@ -375,14 +414,7 @@ export default class PaperPeek extends Extension {
         }
         const b = event.get_button();
         if (b === 2 && !this._pinned) {
-            this._pinned = true;
-            this._anchor = null;
-            if (this._opening) {
-                this._timeline?.stop();
-                this._draw(this._opening);
-                this._timeline = this._opening = null;
-            }
-            this._view.restrict(this._fold, this._frame, this._layers[this._index].bounds);
+            this._pin();
         } else if (b === 1 && !this._pinned && corner(width, height, x, y)) {
             this._anchor = corner(width, height, x, y);
             this._down = [x, y];

@@ -34,7 +34,7 @@ struct Settings {
 };
 std::optional<Settings> readSettings(std::string_view value);
 
-enum class Action { motion, leftDown, leftUp, rightDown, middleDown, wheel };
+enum class Action { motion, leftDown, leftUp, rightDown, middleDown, wheel, horizontal };
 struct Response { bool consume{},repaint{}; };
 
 class Session {
@@ -55,7 +55,7 @@ public:
     void dismiss(double now);
     void abort();
     bool scroll(int delta, size_t count);
-    Response input(Action action, Point pointer, bool covered, double now);
+    Response input(Action action, Point pointer, bool covered, double now, int delta=0);
     // Returns true when a changed frame needs to be submitted.
     bool tick(double now);
 private:
@@ -66,6 +66,9 @@ private:
     Point down_{};
     bool moved_{};
     int remainder_{}, duration_{200};
+    int horizontal_{};
+    double lastHorizontal_{};
+    bool swiped_{};
     size_t index_{};
     double started_{}, scale_{1};
     Fold target_{}, current_{};

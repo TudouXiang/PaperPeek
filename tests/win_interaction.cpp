@@ -196,7 +196,7 @@ struct Practice {
         if(!data.empty()) fs::remove(data,ignored);
     }
 };
-void interact() {
+void interact(bool baseline) {
     Practice app;
     app.start();
     auto rect=bounds(app.form);
@@ -238,6 +238,26 @@ void interact() {
     app.opened();
     app.send({app.key(VK_ESCAPE),app.key(VK_ESCAPE,true)});
     app.closed();
+    if(!baseline) {
+        // Preview 1 has no horizontal gesture. Keep this new interaction
+        // separate from the four-corner measurements shared by both builds.
+        std::cout<<"Testing horizontal scrolling in the preview and outside it\n";
+        app.hold();
+        app.opened();
+        Sleep(140);
+        app.send({app.mouse(MOUSEEVENTF_HWHEEL,60),app.mouse(MOUSEEVENTF_HWHEEL,60)});
+        app.send({app.mouse(MOUSEEVENTF_HWHEEL,120)});
+        app.release();
+        Sleep(450);
+        app.opened();
+        app.move(app.at(65,390));
+        app.send({app.mouse(MOUSEEVENTF_HWHEEL,-120)});
+        Sleep(300);
+        app.opened();
+        app.move(app.mark);
+        app.send({app.mouse(MOUSEEVENTF_HWHEEL,-120)});
+        app.closed();
+    }
     app.hold();
     app.opened();
     app.send({app.mouse(MOUSEEVENTF_LEFTDOWN),app.mouse(MOUSEEVENTF_LEFTUP)});
@@ -286,9 +306,11 @@ void interact() {
 }
 } // namespace
 
-int main() try {
+int main(int argc,char** argv) try {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    interact();
+    const bool baseline=argc==2 && std::string_view(argv[1])=="--preview-1";
+    CHECK(argc==1 || baseline);
+    interact(baseline);
     return 0;
 } catch(const std::exception& e) {
     std::cerr<<e.what()<<"\n";

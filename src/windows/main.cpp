@@ -236,8 +236,9 @@ private:
             }
             return false;
         }
-        if(message==WM_MOUSEWHEEL) {
-            if(!activity_.mouse(Action::wheel,p,now(),short(HIWORD(e.mouseData)))) return false;
+        if(message==WM_MOUSEWHEEL || message==WM_MOUSEHWHEEL) {
+            auto action=message==WM_MOUSEHWHEEL?Action::horizontal:Action::wheel;
+            if(!activity_.mouse(action,p,now(),short(HIWORD(e.mouseData)))) return false;
             requestFrame();
             return true;
         }

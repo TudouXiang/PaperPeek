@@ -178,7 +178,7 @@ bool Session::tick(double now) {
     return true;
 }
 
-Response Session::input(Action action,Point p,bool covered,double now) {
+Response Session::input(Action action,Point p,bool covered,double now,int delta) {
     if(!active()) return {};
     if(action==Action::motion) {
         if(!dragging()) return {};
@@ -191,6 +191,23 @@ Response Session::input(Action action,Point p,bool covered,double now) {
     }
     if(action==Action::leftUp || !area_.contains(p)) return {};
     if(closing()) return {covered,false};
+    if(action==Action::horizontal) {
+        if(!covered) return {};
+        // Accept one gesture per burst, even with inertial scroll events.
+        // Either direction works with natural scrolling enabled or disabled.
+        if(now-lastHorizontal_>=350.) {
+            horizontal_=0;
+            swiped_=false;
+        }
+        lastHorizontal_=now;
+        if(swiped_ || dragging()) return {true,false};
+        horizontal_+=std::clamp(delta,-120,120);
+        if(std::abs(horizontal_)<120) return {true,false};
+        swiped_=true;
+        if(held()) return {true,pin()};
+        dismiss(now);
+        return {true,true};
+    }
     if(action==Action::wheel) return {covered || held(),false};
     if(action==Action::middleDown) {
         if(held()) return {true,pin()};

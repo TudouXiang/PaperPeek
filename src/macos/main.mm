@@ -107,7 +107,7 @@ static CGEventRef mouseTap(CGEventTapProxy,CGEventType type,CGEventRef event,voi
     NSMenu* menu=[NSMenu new];
     menu.delegate=self;
     _status=[menu addItemWithTitle:@"PaperPeek" action:nil keyEquivalent:@""];
-    [menu addItemWithTitle:@"按中键固定，滚轮翻层，Esc 恢复" action:nil keyEquivalent:@""];
+    [menu addItemWithTitle:@"中键或双指横滑固定，滚动翻层，Esc 恢复" action:nil keyEquivalent:@""];
     [menu addItem:[NSMenuItem separatorItem]];
     [menu addItemWithTitle:@"快捷键与设置…" action:@selector(settings:) keyEquivalent:@","].target=self;
     [menu addItemWithTitle:@"检查预览权限…" action:@selector(permissions:) keyEquivalent:@""].target=self;
@@ -232,21 +232,30 @@ static CGEventRef mouseTap(CGEventTapProxy,CGEventType type,CGEventRef event,voi
     const auto& fold=_session.fold();
     auto& source=_selection.below[_session.index()];
     bool hit=(fold.revealed(p) && source.bounds.contains(p)) || (fold.ink(p)>>24)!=0;
-    auto action=type==kCGEventScrollWheel?peek::Action::wheel:
-                bit==1?peek::Action::leftDown:bit==2?peek::Action::rightDown:peek::Action::middleDown;
+    if(type==kCGEventScrollWheel) {
+        bool continuous=CGEventGetIntegerValueField(event,kCGScrollWheelEventIsContinuous);
+        auto amount=[&](CGEventField line,CGEventField points) {
+            auto value=CGEventGetIntegerValueField(event,continuous?points:line);
+            return continuous?int(std::clamp<int64_t>(value,-120,120)):
+                   value>0?120:value<0?-120:0;
+        };
+        int x=amount(kCGScrollWheelEventDeltaAxis2,kCGScrollWheelEventPointDeltaAxis2);
+        int y=amount(kCGScrollWheelEventDeltaAxis1,kCGScrollWheelEventPointDeltaAxis1);
+        if(std::abs(x)>std::abs(y)) {
+            if(CGEventGetIntegerValueField(event,kCGScrollWheelEventMomentumPhase)) return hit;
+            auto response=_session.input(peek::Action::horizontal,p,hit,now(),x);
+            if(response.repaint) _dirty=YES;
+            return response.consume;
+        }
+        if(!_session.input(peek::Action::wheel,p,hit,now()).consume) return NO;
+        if(y && _session.scroll(y,_selection.below.size())) _dirty=YES;
+        return YES;
+    }
+    auto action=bit==1?peek::Action::leftDown:bit==2?peek::Action::rightDown:peek::Action::middleDown;
     auto response=_session.input(action,p,hit,now());
     if(response.repaint) _dirty=YES;
     if(!response.consume) return NO;
-    if(action==peek::Action::wheel) {
-        bool continuous=CGEventGetIntegerValueField(event,kCGScrollWheelEventIsContinuous);
-        if(continuous) {
-            auto delta=CGEventGetIntegerValueField(event,kCGScrollWheelEventPointDeltaAxis1);
-            if(_session.scroll(int(std::clamp<int64_t>(delta,-120,120)),_selection.below.size())) _dirty=YES;
-        } else {
-            auto delta=CGEventGetIntegerValueField(event,kCGScrollWheelEventDeltaAxis1);
-            if(delta && _session.scroll(delta>0?120:-120,_selection.below.size())) _dirty=YES;
-        }
-    } else _consumed|=bit;
+    _consumed|=bit;
     return YES;
 }
 

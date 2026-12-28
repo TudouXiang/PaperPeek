@@ -59,7 +59,7 @@ jobs:
           }
           Expand-Archive build/first.zip -DestinationPath build/first
           Copy-Item build/Release/input_tests.exe build/first/PaperPeek/
-          & ./build/first/PaperPeek/input_tests.exe | Tee-Object -FilePath build/baseline.txt
+          & ./build/first/PaperPeek/input_tests.exe --preview-1 | Tee-Object -FilePath build/baseline.txt
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
       - name: Keep baseline measurements
         if: runner.os == 'Windows' && hashFiles('build/baseline.txt') != ''

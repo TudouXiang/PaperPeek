@@ -189,6 +189,42 @@ void wheel() {
     CHECK(!s.scroll(-120, 3));
 }
 
+void swipe() {
+    Session s;
+    Point p{-550,190};
+    auto slide=[&](double t,int delta,bool covered=true) {
+        return s.input(Action::horizontal,p,covered,t,delta);
+    };
+    CHECK(!slide(0,120).consume);
+    s.begin(area,p,1,10);
+    s.tick(125);
+    CHECK(!slide(130,120,false).consume && !s.pinned());
+    CHECK(!s.input(Action::horizontal,{0,0},true,135,120).consume);
+    CHECK(slide(140,65).consume && s.held());
+    CHECK(!slide(150,-40).repaint && s.held());
+    CHECK(!slide(160,15).repaint && s.held());
+    // A small drift does not carry over into the next gesture.
+    CHECK(!slide(620,95).repaint && s.held());
+    CHECK(slide(630,25).repaint && s.pinned());
+    s.release(635);
+    CHECK(!slide(690,120).repaint && s.pinned());
+    CHECK(!slide(960,-120).repaint && s.pinned());
+    CHECK(!slide(1270,-120).repaint && s.pinned());
+    CHECK(s.scroll(-120,3) && s.index()==1);
+    CHECK(!slide(1650,120,false).consume && s.pinned());
+    CHECK(slide(1720,-120).repaint && s.closing());
+    CHECK(slide(1730,-120).consume && s.closing());
+    s.tick(1950);
+    CHECK(!s.active());
+    s.begin(area,p,1,2000);
+    s.tick(2150);
+    CHECK(slide(2160,-120).repaint && s.pinned());
+    CHECK(s.index()==0);
+    s.dismiss(2200);
+    s.tick(2500);
+    CHECK(!slide(2600,120).consume);
+}
+
 void chord() {
     auto parsed = parseChord(" alt + Ctrl + p ");
     CHECK(parsed && parsed->str() == "Ctrl+Alt+P");
@@ -311,7 +347,7 @@ int main(int argc, char** argv) {
     try {
 #define CASE(name) if (std::string_view(argv[1]) == #name) { name(); return 0; }
         CASE(nearest) CASE(corners) CASE(clipped) CASE(lighting) CASE(tiles)
-        CASE(pin) CASE(restore) CASE(wheel) CASE(chord) CASE(privacy) CASE(repeat)
+        CASE(pin) CASE(restore) CASE(wheel) CASE(swipe) CASE(chord) CASE(privacy) CASE(repeat)
         CASE(config) CASE(input) CASE(band) CASE(retina)
         throw std::runtime_error(std::string(argv[1]) + " unknown case");
     } catch(const std::exception& e) {

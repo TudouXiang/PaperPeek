@@ -163,6 +163,25 @@ void exercise(char* binary) {
     CHECK(until([]{return pixel()==red;}));
     std::this_thread::sleep_for(250ms);
     CHECK(!XCheckMaskEvent(d,ButtonPressMask|ButtonReleaseMask,&e));
+    // Common touchpad drivers report horizontal scrolling on buttons 6/7.
+    combo(true);
+    CHECK(until([]{return pixel()==gold;}));
+    std::this_thread::sleep_for(130ms);
+    click(6);
+    click(6);
+    combo(false);
+    std::this_thread::sleep_for(450ms);
+    CHECK(pixel()==gold);
+    checkFocus();
+    point(x+40,y+505);
+    click(7);
+    CHECK(until([&]{return XCheckWindowEvent(d,top,ButtonPressMask,&e) && e.xbutton.button==7;}));
+    CHECK(pixel()==gold);
+    point(px,py);
+    click(7);
+    CHECK(until([]{return pixel()==red;}));
+    std::this_thread::sleep_for(260ms);
+    checkFocus();
     for(int i=0;i<4;++i) {
         int cx=x+((i&1)?width-7:7), cy=y+((i&2)?height-7:7);
         point(cx,cy);

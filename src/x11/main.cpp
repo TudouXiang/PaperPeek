@@ -367,14 +367,15 @@ private:
             unsigned b=e.xbutton.button;
             bool press=e.type==ButtonPress;
             if(!press && b!=1) return;
-            if(b>5) return;
+            if(b>7) return;
             Point p{double(e.xbutton.x_root),double(e.xbutton.y_root)};
             bool covered=e.xbutton.window==view_.window() ||
                 (session_.fold().revealed(p) && stack_[session_.index()].bounds.contains(p)) ||
                 (session_.fold().ink(p)>>24)!=0;
             Action action=!press?Action::leftUp:b==1?Action::leftDown:
-                         b==2?Action::middleDown:b==3?Action::rightDown:Action::wheel;
-            auto r=session_.input(action,p,covered,now());
+                         b==2?Action::middleDown:b==3?Action::rightDown:
+                         b>=6?Action::horizontal:Action::wheel;
+            auto r=session_.input(action,p,covered,now(),b==6?-120:120);
             if(r.consume && action==Action::wheel && session_.scroll(b==4?120:-120,stack_.size()))
                 dirty_=true;
             if(session_.pinned() && pointerGrab_) {

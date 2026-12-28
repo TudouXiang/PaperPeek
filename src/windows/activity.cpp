@@ -95,7 +95,7 @@ bool Activity::mouse(Action action,Point p,double now,int delta) {
     // Called by the short-lived mouse hook. Do not do DWM work in the hook.
     if(!active()) return false;
     bool covered=overlay_.hit(p,session_.fold());
-    auto result=session_.input(action,p,covered,now);
+    auto result=session_.input(action,p,covered,now,delta);
     if(result.consume && action==Action::wheel && session_.scroll(delta,stack_.size()))
         dirty_=true;
     dirty_|=result.repaint;

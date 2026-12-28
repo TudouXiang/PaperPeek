@@ -203,12 +203,24 @@ void typing() {
     CHECK(GetWindow(under.hwnd,GW_HWNDNEXT)==bottom.hwnd);
     CHECK(preview.start(front.hwnd,pointer,s,750));
     CHECK(preview.advance(900,true));
-    preview.dismiss(901);
-    CHECK(!preview.advance(1120,true));
+    CHECK(!preview.mouse(Action::horizontal,{145,304},901,120));
+    CHECK(preview.mouse(Action::horizontal,pointer,902,40) && !preview.pinned());
+    CHECK(preview.mouse(Action::horizontal,pointer,920,80) && preview.pinned());
+    CHECK(preview.advance(940,false) && preview.source()==under.hwnd);
+    CHECK(preview.mouse(Action::horizontal,pointer,1010,120) && preview.pinned());
+    CHECK(preview.advance(1400,false));
+    CHECK(!preview.mouse(Action::horizontal,{145,304},1410,-120));
+    CHECK(preview.pinned() && GetFocus()==edit);
+    CHECK(preview.mouse(Action::horizontal,pointer,1420,-120));
+    CHECK(!preview.advance(1650,false));
     CHECK(GetFocus()==edit);
-    CHECK(preview.start(front.hwnd,pointer,s,1400));
+    CHECK(preview.start(front.hwnd,pointer,s,1700));
+    CHECK(preview.advance(1850,true));
+    preview.dismiss(1851);
+    CHECK(!preview.advance(2070,true));
+    CHECK(preview.start(front.hwnd,pointer,s,2200));
     ShowWindow(under.hwnd,SW_HIDE);
-    CHECK(!preview.advance(1560,true));
+    CHECK(!preview.advance(2360,true));
     CHECK(!preview.active());
 }
 
