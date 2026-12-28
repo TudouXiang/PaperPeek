@@ -108,7 +108,9 @@ private:
 
     void updateTray(bool add) {
         auto tip=L"PaperPeek   ·   "+wide(cfg_.chord.str());
-        wcsncpy(tray_.szTip,tip.c_str(),std::size(tray_.szTip)-1);
+        auto n=std::min(tip.size(),std::size(tray_.szTip)-1);
+        std::copy_n(tip.data(),n,tray_.szTip);
+        tray_.szTip[n]=0;
         Shell_NotifyIconW(add?NIM_ADD:NIM_MODIFY,&tray_);
     }
     std::wstring save(const Settings& s) {

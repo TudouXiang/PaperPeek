@@ -6,13 +6,32 @@
 #include <string>
 #include <windows.h>
 #include "check.hpp"
+#include "fold.hpp"
+
+struct Pixels {
+    std::filesystem::path folder;
+    BITMAPINFOHEADER header{};
+    std::vector<uint32_t> colors;
+    void save(const wchar_t* name) const {
+        std::ofstream out(folder/name,std::ios::binary);
+        BITMAPFILEHEADER bf{};
+        bf.bfType=0x4d42;
+        bf.bfOffBits=sizeof(bf)+sizeof(header);
+        bf.bfSize=bf.bfOffBits+header.biSizeImage;
+        out.write(reinterpret_cast<const char*>(&bf),sizeof(bf));
+        out.write(reinterpret_cast<const char*>(&header),sizeof(header));
+        out.write(reinterpret_cast<const char*>(colors.data()),header.biSizeImage);
+        out.close();
+        CHECK(out.good());
+    }
+};
 
 // Opt-in test artifact. Only the three synthetic practice windows and the
 // settings panel created by win_app_tests on a private desktop are eligible.
-inline void snapshot(HWND w,DWORD testPid,const wchar_t* name) {
+inline Pixels snapshot(HWND w,DWORD testPid,const wchar_t* name) {
     wchar_t folder[1024]{};
     DWORD size=GetEnvironmentVariableW(L"PAPERPEEK_FIXTURES",folder,1024);
-    if(!size || size>=1024) return;
+    if(!size || size>=1024) return {};
     DWORD pid{};
     GetWindowThreadProcessId(w,&pid);
     CHECK(pid==testPid);
@@ -34,17 +53,31 @@ inline void snapshot(HWND w,DWORD testPid,const wchar_t* name) {
     auto old=SelectObject(dc,image);
     CHECK(PrintWindow(w,dc,PW_CLIENTONLY));
     GdiFlush();
-    std::ofstream out(std::filesystem::path(folder)/name,std::ios::binary);
-    BITMAPFILEHEADER header{};
-    header.bfType=0x4d42;
-    header.bfOffBits=sizeof(header)+sizeof(h);
-    header.bfSize=header.bfOffBits+h.biSizeImage;
-    out.write(reinterpret_cast<const char*>(&header),sizeof(header));
-    out.write(reinterpret_cast<const char*>(&h),sizeof(h));
-    out.write(reinterpret_cast<const char*>(data),h.biSizeImage);
-    out.close();
-    CHECK(out.good());
+    auto pixels=static_cast<uint32_t*>(data);
+    Pixels capture{folder,h,{pixels,pixels+h.biSizeImage/4}};
     SelectObject(dc,old);
     DeleteObject(image);
     DeleteDC(dc);
+    capture.save(name);
+    return capture;
+}
+
+// A reproducible illustration from private test fixtures, never desktop
+// pixels. Live composition is exercised independently by windows.live.
+inline void illustrate(Pixels top,const Pixels& under,POINT origin,const peek::Fold& f,
+                       const wchar_t* name) {
+    if(top.colors.empty()) return;
+    CHECK(top.header.biWidth==under.header.biWidth && top.header.biHeight==under.header.biHeight);
+    int width=top.header.biWidth;
+    std::vector<uint32_t> paper(top.colors.size());
+    f.raster({int(origin.x),int(origin.y),width,-int(top.header.biHeight)},paper.data(),width);
+    for(size_t i=0;i<paper.size();++i) {
+        peek::Point p{origin.x+double(i%width)+0.5,origin.y+double(i/width)+0.5};
+        auto base=f.revealed(p)?under.colors[i]:top.colors[i];
+        unsigned alpha=255-(paper[i]>>24);
+        uint32_t color=paper[i]&0xffffff;
+        for(int shift:{0,8,16}) color+=(((base>>shift)&255)*alpha/255)<<shift;
+        top.colors[i]=color;
+    }
+    top.save(name);
 }

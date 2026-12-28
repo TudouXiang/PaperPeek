@@ -56,7 +56,20 @@ int main() {
         // window discovery used with an independent editor and chat client.
         CHECK(peek::win::allowed(demo) && peek::win::allowed(messages));
         auto rect=peek::win::bounds(demo);
-        peek::Point mark{rect.x+rect.w*0.74,rect.y+rect.h*0.5};
+        RECT client{};
+        POINT origin{};
+        CHECK(GetClientRect(demo,&client) && ClientToScreen(demo,&origin));
+        const double scale=client.right/820.;
+        auto point=[&](double x,double y){return peek::Point{origin.x+x*scale,origin.y+y*scale};};
+        auto mark=point(604,222);
+        auto fast=peek::quick(rect,mark,GetDpiForWindow(demo)/96.);
+        // The whole message and its clock should be readable together.
+        for(double y:{206.,241.,277.}) for(double x:{581.,758.}) {
+            CHECK(fast.revealed(point(x,y)));
+            CHECK((fast.ink(point(x,y))>>24)<80);
+        }
+        CHECK(!fast.revealed(point(371,250)));
+        CHECK(fast.ink(point(371,250))==0);
         peek::win::Activity activity;
         CHECK(activity.start(demo,mark,peek::Settings{},0));
         CHECK(activity.advance(121,true) && activity.source()==messages);
@@ -67,8 +80,11 @@ int main() {
         activity.dismiss(180);
         CHECK(!activity.advance(420,false));
         CHECK(peek::win::bounds(demo)==rect);
-        snapshot(demo,app.info.dwProcessId,L"form.bmp");
-        snapshot(FindWindowW(L"PaperPeek.Practice",L"PaperPeek · 消息"),app.info.dwProcessId,L"message.bmp");
+        auto form=snapshot(demo,app.info.dwProcessId,L"form.bmp");
+        auto message=snapshot(messages,app.info.dwProcessId,L"message.bmp");
+        illustrate(form,message,origin,fast,L"preview.bmp");
+        illustrate(form,message,origin,peek::drag(rect,{double(rect.right()),double(rect.y)},
+                   point(250,350),scale),L"corner.bmp");
         SendMessageW(demo,WM_CLOSE,0,0);
         SendMessageW(control,WM_COMMAND,401,0);
         auto settings=FindWindowW(L"PaperPeek.Settings",nullptr);

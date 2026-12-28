@@ -65,7 +65,7 @@ jobs:
           case "$RUNNER_OS" in
             macOS)
               plutil -lint PaperPeek/PaperPeek.app/Contents/Info.plist
-              lipo -verify_arch arm64 x86_64 PaperPeek/PaperPeek.app/Contents/MacOS/PaperPeek
+              lipo PaperPeek/PaperPeek.app/Contents/MacOS/PaperPeek -verify_arch arm64 x86_64
               codesign --force --sign - PaperPeek/PaperPeek.app
               codesign --verify --strict PaperPeek/PaperPeek.app
               PaperPeek/PaperPeek.app/Contents/MacOS/PaperPeek --self-check
