@@ -5,7 +5,7 @@
 <p align="center">掀开当前窗口的一角，看一眼下面的内容，继续在原处打字。</p>
 
 [![Desktop builds](https://github.com/TudouXiang/PaperPeek/actions/workflows/desktop.yml/badge.svg)](https://github.com/TudouXiang/PaperPeek/actions/workflows/desktop.yml)
-[![Preview 1](https://img.shields.io/badge/preview-0.1.0-006f64)](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.1)
+[![Windows Preview 2](https://img.shields.io/badge/Windows-preview%202-006f64)](https://github.com/TudouXiang/PaperPeek/releases/tag/windows-v0.1.0-preview.2)
 
 **开发预览版** · Windows 11、Linux X11、GNOME 48 Wayland、macOS 14+。当前以 Windows 为主要实测平台。推荐先用内置练习熟悉操作，再用无敏感信息的文档试用。
 
@@ -13,12 +13,12 @@
 
 | 平台 | 安装和运行 |
 | --- | --- |
-| [Windows 11 x64 便携包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/PaperPeek-windows-x64.zip) | 解压，打开 `PaperPeek.exe`，点击「打开练习」。程序未签名。 |
+| [Windows 11 x64 便携包 · 预览版 2](https://github.com/TudouXiang/PaperPeek/releases/download/windows-v0.1.0-preview.2/PaperPeek-windows-x64.zip) | 先从托盘退出旧版。解压，打开 `PaperPeek.exe`，点击「打开练习」。程序未签名。 |
 | [Linux X11 x64 压缩包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/PaperPeek-linux-x11-x64.tar.gz) | 解压后运行 `./PaperPeek/bin/paperpeek`。基于 Ubuntu 24.04 构建，较老系统建议从源码编译。 |
 | [Linux GNOME 48 Wayland 扩展](https://github.com/TudouXiang/PaperPeek/releases/download/gnome-v0.1.0-preview.1/PaperPeek-gnome-48-wayland.zip) | 仅适用于 GNOME Shell 48。保留 ZIP，按下方说明安装。该扩展在桌面合成器内运行。 |
 | [macOS 14+ 通用包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/PaperPeek-macos-universal.zip) | 适用于 Apple 芯片和 Intel。将 `PaperPeek.app` 放入「应用程序」。仅有临时签名，未经 Apple 公证，系统可能阻止打开。 |
 
-下载页提供 [Windows、X11 和 macOS 校验值](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/SHA256SUMS.txt)和 [GNOME 扩展校验值](https://github.com/TudouXiang/PaperPeek/releases/download/gnome-v0.1.0-preview.1/SHA256SUMS.txt)。查看[测试范围、实测数据和复验方法](docs/acceptance.md)。
+请按下载包核对 SHA-256，分别使用 [Windows 预览版 2 校验值](https://github.com/TudouXiang/PaperPeek/releases/download/windows-v0.1.0-preview.2/SHA256SUMS.txt)、[X11 和 macOS 预览版 1 校验值](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/SHA256SUMS.txt)或 [GNOME 48 扩展校验值](https://github.com/TudouXiang/PaperPeek/releases/download/gnome-v0.1.0-preview.1/SHA256SUMS.txt)。查看[测试范围、实测数据和复验方法](docs/acceptance.md)。
 
 ## 用半分钟试一遍
 
