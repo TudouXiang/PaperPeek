@@ -226,9 +226,11 @@ void repeated() {
     // before measuring the cost of opening any PaperPeek surfaces.
     auto ready=GetTickCount64()+2200;
     do {settle(); Sleep(20);} while(GetTickCount64()<ready);
-    auto user=count(GR_USEROBJECTS),gdi=count(GR_GDIOBJECTS);
-    std::cout<<"Before first preview, settled: "<<user<<" "<<gdi<<"\n";
-    for(int i=0;i<500;++i) {
+    std::cout<<"Before first preview, settled: "<<count(GR_USEROBJECTS)<<" "<<count(GR_GDIOBJECTS)<<"\n";
+    // Windows can initialize process-level graphics objects on the first
+    // DWM / layered-window operation. Warm up once, then measure 500 cycles.
+    DWORD user{},gdi{};
+    for(int i=0;i<=500;++i) {
         double t=i*1000.;
         bool corner=i%3==1;
         Point p=corner?Point{double(i&1?area.x+5:area.right()-5),
@@ -258,9 +260,10 @@ void repeated() {
         CHECK(GetFocus()==edit && bounds(front.hwnd)==area);
         CHECK(GetWindow(front.hwnd,GW_HWNDNEXT)==under.hwnd);
         CHECK(GetWindow(under.hwnd,GW_HWNDNEXT)==bottom.hwnd);
-        if((i+1)%100==0) {
+        if(i%100==0) {
             settle();
-            std::cout<<i+1<<" USER="<<count(GR_USEROBJECTS)<<" GDI="<<count(GR_GDIOBJECTS)<<"\n";
+            if(!i) {user=count(GR_USEROBJECTS);gdi=count(GR_GDIOBJECTS);}
+            std::cout<<i<<" USER="<<count(GR_USEROBJECTS)<<" GDI="<<count(GR_GDIOBJECTS)<<"\n";
         }
     }
     settle();

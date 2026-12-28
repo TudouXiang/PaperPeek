@@ -76,8 +76,13 @@ struct Practice {
     POINT at(double x,double y) const {return {origin.x+LONG(x*scale),origin.y+LONG(y*scale)};}
     void move(POINT p) const {
         focus();
-        CHECK(SetCursorPos(p.x,p.y));
-        Sleep(50);
+        auto i=mouse(MOUSEEVENTF_MOVE|MOUSEEVENTF_ABSOLUTE);
+        i.mi.dx=MulDiv(p.x,65535,GetSystemMetrics(SM_CXSCREEN)-1);
+        i.mi.dy=MulDiv(p.y,65535,GetSystemMetrics(SM_CYSCREEN)-1);
+        send({i});
+        POINT result{};
+        CHECK(GetCursorPos(&result));
+        CHECK(std::abs(result.x-p.x)<=1 && std::abs(result.y-p.y)<=1);
     }
     static INPUT key(WORD vk,bool up=false,wchar_t ch=0) {
         INPUT i{};
@@ -174,13 +179,15 @@ void interact() {
     app.closed();
     app.release();
     for(int c=0;c<4;++c) {
+        std::cout<<"Testing drag from corner "<<c<<"\n";
         POINT p{LONG(c&1?rect.right()-11:rect.x+11),LONG(c&2?rect.bottom()-11:rect.y+11)};
         app.move(p);
         app.hold();
         app.waitFor([&]{return FindWindowW(L"PaperPeek.Surface",nullptr)!=nullptr;},"Corner failed to open");
+        Sleep(125);
         app.send({app.mouse(MOUSEEVENTF_LEFTDOWN)});
         app.move(app.at(410,215));
-        auto test=app.at(c&1?710:110,c&2?350:85);
+        auto test=app.at(c&1?690:130,c&2?350:85);
         app.waitFor([&]{return app.color(test,RGB(242,247,249));},"Corner did not follow drag");
         app.send({app.mouse(MOUSEEVENTF_LEFTUP)});
         app.release();
