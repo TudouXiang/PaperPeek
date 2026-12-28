@@ -209,6 +209,63 @@ void typing() {
     CHECK(!preview.advance(1560,true));
     CHECK(!preview.active());
 }
+
+void repeated() {
+    privateDesktop();
+    Sample bottom(green,true),under(blue,true),front(red,true);
+    HWND edit=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE,90,210,260,35,
+                              front.hwnd,nullptr,GetModuleHandleW(nullptr),nullptr);
+    CHECK(edit);
+    SetActiveWindow(front.hwnd);
+    SetFocus(edit);
+    Activity app;
+    Settings settings;
+    auto count=[](DWORD which){return GetGuiResources(GetCurrentProcess(),which);};
+    std::cout<<"Before first preview, just focused: "<<count(GR_USEROBJECTS)<<" "<<count(GR_GDIOBJECTS)<<"\n";
+    // Allow the newly focused application's input services to initialize
+    // before measuring the cost of opening any PaperPeek surfaces.
+    auto ready=GetTickCount64()+2200;
+    do {settle(); Sleep(20);} while(GetTickCount64()<ready);
+    auto user=count(GR_USEROBJECTS),gdi=count(GR_GDIOBJECTS);
+    std::cout<<"Before first preview, settled: "<<user<<" "<<gdi<<"\n";
+    for(int i=0;i<500;++i) {
+        double t=i*1000.;
+        bool corner=i%3==1;
+        Point p=corner?Point{double(i&1?area.x+5:area.right()-5),
+                            double(i&2?area.y+5:area.bottom()-5)}:Point{235,90};
+        CHECK(app.start(front.hwnd,p,settings,t));
+        CHECK(app.advance(t+36,true));
+        CHECK(app.advance(t+122,true));
+        CHECK(app.source()==under.hwnd);
+        if(corner) {
+            CHECK(app.mouse(Action::leftDown,p,t+130));
+            app.mouse(Action::motion,{230,230},t+137);
+            CHECK(app.advance(t+143,true));
+            CHECK(app.mouse(Action::leftUp,{230,230},t+153));
+        }
+        if(i%2==0) {
+            CHECK(app.mouse(Action::middleDown,p,t+158));
+            CHECK(app.advance(t+175,false) && app.pinned());
+            CHECK(app.mouse(Action::wheel,p,t+182,-120));
+            CHECK(app.advance(t+195,false) && app.source()==bottom.hwnd);
+            if(i%4==0) CHECK(app.mouse(Action::leftDown,p,t+201));
+            else app.dismiss(t+201);
+        }
+        CHECK(app.advance(t+212,false));
+        CHECK(app.advance(t+308,false));
+        CHECK(!app.advance(t+420,false));
+        CHECK(!app.active() && !FindWindowW(L"PaperPeek.Surface",nullptr));
+        CHECK(GetFocus()==edit && bounds(front.hwnd)==area);
+        CHECK(GetWindow(front.hwnd,GW_HWNDNEXT)==under.hwnd);
+        CHECK(GetWindow(under.hwnd,GW_HWNDNEXT)==bottom.hwnd);
+        if((i+1)%100==0) {
+            settle();
+            std::cout<<i+1<<" USER="<<count(GR_USEROBJECTS)<<" GDI="<<count(GR_GDIOBJECTS)<<"\n";
+        }
+    }
+    settle();
+    CHECK(count(GR_USEROBJECTS)<=user+1 && count(GR_GDIOBJECTS)<=gdi+1);
+}
 } // namespace
 
 int main(int argc,char** argv) {
@@ -216,7 +273,7 @@ int main(int argc,char** argv) {
     if(argc!=2) return 2;
     try {
 #define CASE(name) if(std::string_view(argv[1])==#name) { name(); return 0; }
-        CASE(live) CASE(focus) CASE(protect) CASE(conflict) CASE(lifetime) CASE(typing)
+        CASE(live) CASE(focus) CASE(protect) CASE(conflict) CASE(lifetime) CASE(typing) CASE(repeated)
         throw std::runtime_error(std::string("unknown case: ")+argv[1]);
     } catch (const std::exception& e) {
         std::cerr<<e.what()<<"\n";
