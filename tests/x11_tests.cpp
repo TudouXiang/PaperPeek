@@ -191,6 +191,13 @@ void exercise(char* binary) {
         point(x+width/2,y+height/2);
         int sx=x+((i&1)?width-168:168),sy=y+((i&2)?height-75:75);
         CHECK(until([&]{return pixel(sx,sy)==gold;}));
+        // Shrink the curl to a different bounding box and grow it again.
+        // A retained picture must not leave pixels from the larger fold.
+        point(x+((i&1)?width-45:45),y+((i&2)?height-60:60));
+        CHECK(until([&]{return pixel(sx,sy)==red && pixel(cx,cy)==gold;}));
+        point(x+width/2,y+height/2);
+        CHECK(until([&]{return pixel(sx,sy)==gold;}));
+        checkFocus();
         button(1,false);
         combo(false);
         CHECK(until([&]{return pixel(cx,cy)==red;}));

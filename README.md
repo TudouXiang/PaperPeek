@@ -9,6 +9,10 @@
 
 **开发预览版** · Windows 11、Linux X11、GNOME 48 Wayland、macOS 14+。Windows 版内置练习，可先试着边看消息边填写地址。其他平台请先使用无敏感信息的窗口。
 
+![Windows 练习示意图。左侧保留输入光标，右侧掀开纸张露出下层的示例地址和时钟。](docs/practice.png)
+
+*用 Windows 练习窗口和程序的纸张绘制代码生成的示意图。地址为虚构内容。*
+
 ## 下载预览版 3
 
 | 平台 | 安装和运行 |
@@ -49,7 +53,7 @@
 ## 平台与设置
 
 - **Windows 11**　首次启动显示中文设置窗口。点击托盘图标可随时更改快捷键、恢复时长及要排除的进程名。右键可退出。配置文件位于 `%LOCALAPPDATA%\PaperPeek\settings.ini`。支持 `--settings`、`--demo` 和 `--background`。
-- **Linux X11**　在 X11 会话运行 `paperpeek`。修改 `$XDG_CONFIG_HOME/paperpeek/settings.ini`，默认是 `~/.config/paperpeek/settings.ini`，保存即重新加载。排除项使用 WM_CLASS。终端按 Ctrl + C 退出。
+- **Linux X11**　在 X11 会话运行 `paperpeek`。修改 `$XDG_CONFIG_HOME/paperpeek/settings.ini`，默认是 `~/.config/paperpeek/settings.ini`，保存即重新加载。排除项使用 WM_CLASS。终端按 Ctrl + C 退出。详见[启动与设置](docs/linux-x11.md)。
 - **Linux GNOME 48 Wayland**　使用独立的 Shell 扩展和中文设置页，排除项使用应用 ID 或窗口类名。仅在 GNOME Shell 48.7 的嵌套 Wayland 桌面实测。KDE Plasma 及其他 Wayland 合成器尚无对应后端。
 - **macOS 14+**　通过菜单栏进入设置。Ctrl 对应 Control，Alt 对应 Option。预览需要屏幕录制和辅助功能授权。排除项使用应用的 bundle ID。此后端需要真机交互验证。
 
@@ -125,6 +129,6 @@ Windows 的桌面测试会短暂显示小块测试色板，需要可交互桌面
 
 ## 当前范围
 
-本项目处于预览期。已实现快捷键、临时固定、翻层、双指横滑、恢复时长调整和应用排除名单。本机已在 Word 空白表格中配合模拟消息窗口完成输入验证。真实 Word 与微信组合、混合缩放多屏、不同应用的动态内容及完整性能指标仍需分平台验收。当前未附开源许可证。
+本项目处于预览期。已实现快捷键、临时固定、翻层、双指横滑、恢复时长调整和应用排除名单。本机已在 Word 空白表格中配合模拟消息窗口完成输入验证。Linux X11 的[隔离桌面复验](docs/acceptance.md#x11-应用和拖动)覆盖 Firefox、终端、视频播放和文件管理器。真实 Word 与微信组合、混合缩放多屏和完整性能指标仍需分平台验收。当前未附开源许可证。
 
 有关覆盖层、输入路由和隐私边界的技术说明，请参阅[实现说明](docs/architecture.md)。

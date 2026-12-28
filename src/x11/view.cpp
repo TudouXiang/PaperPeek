@@ -99,32 +99,40 @@ bool View::valid() const {
 }
 void View::clearPage() {
     if(paper_) XRenderFreePicture(d_,paper_);
+    if(pageGC_) XFreeGC(d_,pageGC_);
     if(page_) XFreePixmap(d_,page_);
+    pageGC_=nullptr;
+    pageWidth_=pageHeight_=0;
     page_=paper_=None;
 }
 bool View::upload(const Fold& fold) {
-    std::vector<XRectangle> mask;
-    mask.reserve(size_t(area_.h)*2);
+    mask_.clear();
+    mask_.reserve(size_t(area_.h)*2);
+    int x0=area_.right(),y0=area_.bottom(),x1=area_.x,y1=area_.y;
     auto span=[&](int x,int y,int right) {
         if(right<=x) return;
-        mask.push_back({short(x-area_.x),short(y-area_.y),static_cast<unsigned short>(right-x),1});
+        x0=std::min(x0,x); x1=std::max(x1,right);
+        y0=std::min(y0,y); y1=std::max(y1,y+1);
+        mask_.push_back({short(x-area_.x),short(y-area_.y),static_cast<unsigned short>(right-x),1});
     };
     for(int y=clip_.y; y<clip_.bottom(); ++y) {
         auto [l,r]=fold.span(clip_,y);
         span(l,y,r);
     }
-    reveal_=mask;
+    reveal_=mask_;
 
-    clearPage();
     pageRect_=fold.band();
     Rect b=pageRect_;
     if(!b.empty()) {
-        std::vector<uint32_t> pixels(size_t(b.w)*b.h);
-        fold.raster(b,pixels.data(),b.w);
+        // The rasterizer writes every pixel. Keep one upload buffer while
+        // dragging, then release it with the preview, including its capacity.
+        const size_t n=size_t(b.w)*b.h;
+        if(pixels_.size()<n) pixels_.resize(n);
+        fold.raster(b,pixels_.data(),b.w);
         // On a desktop without a compositing manager only the fully opaque
         // backside and the revealed area can be included in the window shape.
         for(int y=0;y<b.h;y++) {
-            auto row=pixels.data()+size_t(y)*b.w;
+            auto row=pixels_.data()+size_t(y)*b.w;
             int start=-1;
             for(int x=0;x<b.w;x++) {
                 bool visible=(row[x]>>24)>=(argb_?1u:255u);
@@ -133,38 +141,48 @@ bool View::upload(const Fold& fold) {
             }
             if(start>=0) span(b.x+start,b.y+y,b.right());
         }
-        auto format=XRenderFindStandardFormat(d_,PictStandardARGB32);
-        if(!format) return false;
-        page_=XCreatePixmap(d_,root_,b.w,b.h,32);
+        if(b.w>pageWidth_ || b.h>pageHeight_) {
+            int width=std::min(area_.w,std::max(pageWidth_,(b.w+127)&~127));
+            int height=std::min(area_.h,std::max(pageHeight_,(b.h+127)&~127));
+            clearPage();
+            auto format=XRenderFindStandardFormat(d_,PictStandardARGB32);
+            if(!format) return false;
+            pageWidth_=width;
+            pageHeight_=height;
+            page_=XCreatePixmap(d_,root_,width,height,32);
+            pageGC_=XCreateGC(d_,page_,0,nullptr);
+            if(!pageGC_) return false;
+            paper_=XRenderCreatePicture(d_,page_,format,0,nullptr);
+        }
         auto image=XCreateImage(d_,DefaultVisual(d_,DefaultScreen(d_)),32,ZPixmap,0,
-                                reinterpret_cast<char*>(pixels.data()),b.w,b.h,32,b.w*4);
+                                reinterpret_cast<char*>(pixels_.data()),b.w,b.h,32,b.w*4);
         if(!image) return false;
-        auto gc=XCreateGC(d_,page_,0,nullptr);
-        XPutImage(d_,page_,gc,image,0,0,0,0,b.w,b.h);
-        XFreeGC(d_,gc);
+        XPutImage(d_,page_,pageGC_,image,0,0,0,0,b.w,b.h);
         image->data=nullptr;
         XDestroyImage(image);
-        paper_=XRenderCreatePicture(d_,page_,format,0,nullptr);
     }
-    if(mask.empty()) {
+    if(mask_.empty()) {
         if(mapped_) XUnmapWindow(d_,window_);
         mapped_=false;
         return true;
     }
-    XShapeCombineRectangles(d_,window_,ShapeBounding,0,0,mask.data(),int(mask.size()),ShapeSet,Unsorted);
-    if(!mapped_) { XMapRaised(d_,window_);mapped_=true; }
+    paintRect_={x0-area_.x,y0-area_.y,x1-x0,y1-y0};
     return true;
 }
 
 bool View::paint(const Fold& fold) {
     if(!window_ || !upload(fold)) return false;
-    return refresh();
+    return mask_.empty() || present(true);
 }
 
 bool View::refresh() {
-    if(!window_ || !mapped_) return true;
+    return !mapped_ || present(false);
+}
+
+bool View::present(bool shapeChanged) {
+    const Rect r=paintRect_;
     XRenderColor clear{};
-    XRenderFillRectangle(d_,PictOpSrc,back_,&clear,0,0,area_.w,area_.h);
+    XRenderFillRectangle(d_,PictOpSrc,back_,&clear,r.x,r.y,r.w,r.h);
     if(!reveal_.empty()) {
         XRenderSetPictureClipRectangles(d_,back_,0,0,reveal_.data(),int(reveal_.size()));
         XRenderComposite(d_,PictOpSrc,live_,None,back_,clip_.x-under_.x,clip_.y-under_.y,0,0,
@@ -173,14 +191,23 @@ bool View::refresh() {
         attrs.clip_mask=None;
         XRenderChangePicture(d_,back_,CPClipMask,&attrs);
     }
-    if(paper_) XRenderComposite(d_,PictOpOver,paper_,None,back_,0,0,0,0,pageRect_.x-area_.x,
-                                pageRect_.y-area_.y,pageRect_.w,pageRect_.h);
-    XCopyArea(d_,frame_,window_,gc_,0,0,area_.w,area_.h,0,0);
+    if(paper_ && !pageRect_.empty())
+        XRenderComposite(d_,PictOpOver,paper_,None,back_,0,0,0,0,pageRect_.x-area_.x,
+                         pageRect_.y-area_.y,pageRect_.w,pageRect_.h);
+    // Finish compositing offscreen first. Keep the shape request and final
+    // copy together to minimize the time newly exposed pixels are blank.
+    if(shapeChanged) {
+        XShapeCombineRectangles(d_,window_,ShapeBounding,0,0,mask_.data(),int(mask_.size()),ShapeSet,Unsorted);
+        if(!mapped_) { XMapRaised(d_,window_);mapped_=true; }
+    }
+    XCopyArea(d_,frame_,window_,gc_,r.x,r.y,r.w,r.h,r.x,r.y);
     XFlush(d_);
     return !lastError;
 }
 void View::close() {
     reveal_.clear();
+    mask_.clear();
+    std::vector<uint32_t>().swap(pixels_);
     clearPage();
     if(window_) XDestroyWindow(d_,window_);
     if(live_) XRenderFreePicture(d_,live_);

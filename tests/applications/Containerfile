@@ -1,0 +1,9 @@
+FROM debian:trixie-slim
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    xvfb xauth dbus-x11 xdotool x11-utils xcompmgr openbox xterm ffmpeg firefox-esr pcmanfm \
+    python3-gi gir1.2-gtk-3.0 python3-pil fonts-dejavu-core adwaita-icon-theme xfonts-base \
+    libxcomposite1 libxtst6 libxrender1 libxext6 libgl1-mesa-dri libegl-mesa0 \
+    && apt-get clean && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1100 peek
+USER peek
+WORKDIR /tmp

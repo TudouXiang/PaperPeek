@@ -22,15 +22,18 @@ public:
 private:
     bool mapSource();
     bool upload(const Fold& fold);
+    bool present(bool shapeChanged);
     void clearPage();
     Display* d_;
     Window root_,front_{},source_{},window_{};
     bool redirected_{},mapped_{},argb_{};
-    Rect area_{},under_{},clip_{},pageRect_{};
+    Rect area_{},under_{},clip_{},pageRect_{},paintRect_{};
     Colormap map_{};
     Pixmap stream_{},frame_{},page_{};
     Picture live_{},back_{},paper_{};
-    GC gc_{};
-    std::vector<XRectangle> reveal_;
+    GC gc_{},pageGC_{};
+    int pageWidth_{},pageHeight_{};
+    std::vector<uint32_t> pixels_;
+    std::vector<XRectangle> reveal_,mask_;
 };
 } // namespace peek::x11

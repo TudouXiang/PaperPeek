@@ -92,10 +92,35 @@ jobs:
               ditto -c -k --keepParent PaperPeek "PaperPeek-${{ matrix.platform }}.zip" ;;
             Linux)
               ./PaperPeek/bin/paperpeek --help
+              cp ../docs/linux-x11.md PaperPeek/README.md
               tar czf "PaperPeek-${{ matrix.platform }}.tar.gz" PaperPeek ;;
             Windows)
               7z a -tzip "PaperPeek-${{ matrix.platform }}.zip" PaperPeek ;;
           esac
+      - name: Test packaged X11 build with offline applications
+        if: runner.os == 'Linux' && github.event_name == 'push' && contains(github.event.head_commit.message, '[test-apps]')
+        run: |
+          docker build -t paperpeek-apps -f tests/applications/Containerfile tests/applications
+          mkdir -p build/observations
+          trap 'docker rm -f peek-apps peek-motion >/dev/null 2>&1 || true' EXIT
+          for mode in apps motion; do
+            args=()
+            if [[ "$mode" == motion ]]; then args+=(--motion); fi
+            docker run --name "peek-$mode" --network=none --security-opt=no-new-privileges \
+              --shm-size=200m --pids-limit=420 \
+              --mount type=bind,src="$PWD/tests/applications",dst=/suite,readonly \
+              --mount type=bind,src="$PWD/dist/PaperPeek-linux-x11-x64.tar.gz",dst=/package.tar.gz,readonly \
+              paperpeek-apps bash /suite/run.sh /package.tar.gz "${args[@]}"
+            docker cp "peek-$mode:/tmp/peek-apps/results.xml" "build/observations/$mode.xml"
+            docker cp "peek-$mode:/tmp/peek-apps/observations.json" "build/observations/$mode.json"
+          done
+      - name: Keep X11 application and motion results
+        if: runner.os == 'Linux' && hashFiles('build/observations/*.xml') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: x11-observations
+          path: build/observations/
+          if-no-files-found: error
       - name: Publish test build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
