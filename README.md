@@ -4,7 +4,20 @@
 <h1 align="center">PaperPeek</h1>
 <p align="center">掀开当前窗口的一角，看一眼下面的内容，继续在原处打字。</p>
 
+[![Desktop builds](https://github.com/TudouXiang/PaperPeek/actions/workflows/desktop.yml/badge.svg)](https://github.com/TudouXiang/PaperPeek/actions/workflows/desktop.yml)
+[![Preview 1](https://img.shields.io/badge/preview-0.1.0-006f64)](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.1)
+
 **开发预览版** · Windows 11、Linux X11、macOS 14+。当前以 Windows 为主要实测平台。推荐先用内置练习熟悉操作，再用无敏感信息的文档试用。
+
+## 下载
+
+| 平台 | 安装和运行 |
+| --- | --- |
+| [Windows 11 x64 便携包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/PaperPeek-windows-x64.zip) | 解压，打开 `PaperPeek.exe`，点击「打开练习」。程序未签名。 |
+| [Linux X11 x64 压缩包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/PaperPeek-linux-x11-x64.tar.gz) | 解压后运行 `./PaperPeek/bin/paperpeek`。基于 Ubuntu 24.04 构建，较老系统建议从源码编译。 |
+| [macOS 14+ 通用包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/PaperPeek-macos-universal.zip) | 适用于 Apple 芯片和 Intel。将 `PaperPeek.app` 放入「应用程序」。仅有临时签名，未经 Apple 公证，系统可能阻止打开。 |
+
+下载页提供 [SHA-256 校验值](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/SHA256SUMS.txt)。查看 [本版本的测试范围、实测数据和复验方法](docs/acceptance.md)。
 
 ## 用半分钟试一遍
 
@@ -87,4 +100,6 @@ Windows 的桌面测试会短暂显示小块测试色板，需要可交互桌面
 
 ## 当前范围
 
-本项目处于预览期。快捷键、固定和翻层已纳入首个可测试版本，以便完整走通边看边输入的场景。真实 Word 与微信组合、混合缩放多屏、不同应用的动态内容及完整性能指标仍需分平台验收。当前未附开源许可证。
+本项目处于预览期。快捷键、固定和翻层已纳入首个可测试版本，以便完整走通边看边输入的场景。本机已在 Word 空白表格中配合模拟消息窗口完成输入验证。真实 Word 与微信组合、混合缩放多屏、不同应用的动态内容及完整性能指标仍需分平台验收。当前未附开源许可证。
+
+有关覆盖层、输入路由和隐私边界的技术说明，请参阅[实现说明](docs/architecture.md)。

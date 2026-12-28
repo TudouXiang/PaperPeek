@@ -115,9 +115,10 @@ int main() {
                 auto ticks=[](FILETIME t){return (uint64_t(t.dwHighDateTime)<<32)+t.dwLowDateTime;};
                 return ticks(user)+ticks(kernel);
             };
-            Sleep(500);
+            // Exclude delayed input service initialization and final paints.
+            Sleep(5000);
             auto before=cpu(), clock=uint64_t(GetTickCount64());
-            Sleep(10000);
+            Sleep(60000);
             auto elapsed=GetTickCount64()-clock;
             double cpuPct=(cpu()-before)/10000./elapsed*100.;
             PROCESS_MEMORY_COUNTERS counters{};
