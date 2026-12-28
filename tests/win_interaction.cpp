@@ -17,6 +17,20 @@ double elapsed(Clock::time_point start) {
     return std::chrono::duration<double,std::milli>(Clock::now()-start).count();
 }
 
+// Poll with a one-shot high-resolution wait, without changing the system or
+// application timer resolution. GetPixel and virtual scan-out can add delay.
+struct SampleTimer {
+    HANDLE handle=CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                        TIMER_MODIFY_STATE|SYNCHRONIZE);
+    ~SampleTimer() {if(handle) CloseHandle(handle);}
+    void wait() {
+        LARGE_INTEGER delay{};
+        delay.QuadPart=-20000; // 2 ms, relative
+        CHECK(handle && SetWaitableTimer(handle,&delay,0,nullptr,nullptr,FALSE));
+        CHECK(WaitForSingleObject(handle,1000)==WAIT_OBJECT_0);
+    }
+};
+
 struct Practice {
     PROCESS_INFORMATION info{};
     HWND control{},form{},message{},note{},edit{};
@@ -31,10 +45,11 @@ struct Practice {
         return std::wstring_view(value)==L"github-hosted";
     }
     template<class F> static void waitFor(F condition,const char* reason) {
+        static SampleTimer timer;
         auto deadline=GetTickCount64()+4500;
         while(GetTickCount64()<deadline) {
             if(condition()) return;
-            Sleep(15);
+            timer.wait();
         }
         throw std::runtime_error(reason);
     }
@@ -228,8 +243,10 @@ void interact() {
     app.send({app.mouse(MOUSEEVENTF_LEFTDOWN),app.mouse(MOUSEEVENTF_LEFTUP)});
     app.closed();
     app.release();
-    double moves[4]{};
-    for(int c=0;c<4;++c) {
+    constexpr int samples=12;
+    double moves[samples]{};
+    for(int i=0;i<samples;++i) {
+        const int c=i%4;
         std::cout<<"Testing drag from corner "<<c<<"\n";
         POINT p{LONG(c&1?rect.right()-11:rect.x+11),LONG(c&2?rect.bottom()-11:rect.y+11)};
         app.move(p);
@@ -246,7 +263,7 @@ void interact() {
             // outside the text, the clock and the rounded address panel.
             return app.color(test,RGB(242,247,249)) && WindowFromPoint(test)!=app.form;
         },"Corner did not follow drag");
-        moves[c]=elapsed(dragStart);
+        moves[i]=elapsed(dragStart);
         app.send({app.mouse(MOUSEEVENTF_LEFTUP)});
         app.release();
         app.closed();
@@ -258,8 +275,9 @@ void interact() {
              <<"{\"width\":"<<display.dmPelsWidth<<",\"height\":"<<display.dmPelsHeight
              <<",\"refreshHz\":"<<display.dmDisplayFrequency<<",\"windowWidth\":"<<rect.w
              <<",\"windowHeight\":"<<rect.h<<",\"firstPixelMs\":"<<first
-             <<",\"restoreMs\":"<<restore<<",\"dragPixelMs\":["<<moves[0]<<","<<moves[1]<<","
-             <<moves[2]<<","<<moves[3]<<"],\"clockChangedPixels\":"<<different<<"}\n";
+             <<",\"restoreMs\":"<<restore<<",\"dragPixelMs\":[";
+    for(int i=0;i<samples;++i) std::cout<<(i?",":"")<<moves[i];
+    std::cout<<"],\"clockChangedPixels\":"<<different<<"}\n";
 }
 } // namespace
 

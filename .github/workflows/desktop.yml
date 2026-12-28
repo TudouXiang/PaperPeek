@@ -48,6 +48,26 @@ jobs:
         run: cmake --build build --parallel 4 --config Release
       - name: Test
         run: ctest --test-dir build -C Release --no-tests=error --output-on-failure --output-junit results.xml
+      - name: Compare preview 1 on the same virtual desktop
+        if: runner.os == 'Windows' && github.repository == 'TudouXiang/PaperPeek' && github.event_name == 'push' && contains(github.event.head_commit.message, '[compare-windows]')
+        shell: pwsh
+        run: |
+          $url='https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/PaperPeek-windows-x64.zip'
+          Invoke-WebRequest -Uri $url -OutFile build/first.zip -TimeoutSec 45
+          if ((Get-FileHash build/first.zip).Hash -ne 'a7ac19703a60a7ac2190d2d04e5bab34e6bd1c94cad08308a458d796e425acbc') {
+            throw 'Unexpected preview build'
+          }
+          Expand-Archive build/first.zip -DestinationPath build/first
+          Copy-Item build/Release/input_tests.exe build/first/PaperPeek/
+          & ./build/first/PaperPeek/input_tests.exe | Tee-Object -FilePath build/baseline.txt
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Keep baseline measurements
+        if: runner.os == 'Windows' && hashFiles('build/baseline.txt') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: baseline-windows
+          path: build/baseline.txt
+          if-no-files-found: error
       - name: Keep test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

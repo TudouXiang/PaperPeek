@@ -10,6 +10,7 @@ namespace {
 namespace fs=std::filesystem;
 constexpr wchar_t controlClass[]=L"PaperPeek.Control";
 constexpr UINT trayMessage=WM_APP+1;
+constexpr UINT renderMessage=WM_APP+2;
 constexpr UINT_PTR pulse=1;
 constexpr int cancelId=12;
 
@@ -105,6 +106,14 @@ private:
     fs::path path_=settingsPath();
     unsigned consumed_{};
     bool escRegistered_{};
+    bool frameQueued_{};
+
+    // Coalesce mouse packets on the UI queue. Rendering inside WH_MOUSE_LL
+    // would delay delivery of unrelated input to other processes.
+    void requestFrame() {
+        if(!frameQueued_ && activity_.active())
+            frameQueued_=PostMessageW(window_,renderMessage,0,0)!=FALSE;
+    }
 
     void updateTray(bool add) {
         auto tip=L"PaperPeek   ·   "+wide(cfg_.chord.str());
@@ -170,7 +179,7 @@ private:
             KillTimer(window_,pulse);
         }
     }
-    void frame() {
+    void frame(bool pollCursor=true) {
         if(!activity_.active()) {
             if(!down(VK_LBUTTON)) consumed_&=~1u;
             if(!down(VK_RBUTTON)) consumed_&=~2u;
@@ -179,7 +188,7 @@ private:
             return;
         }
         if(GetForegroundWindow()!=activity_.front()) {end(true);return;}
-        if(activity_.dragging()) {
+        if(pollCursor && activity_.dragging()) {
             POINT cursor{};
             if(!GetCursorPos(&cursor)) {end(true);return;}
             if(cursor.x!=lastDrag_.x || cursor.y!=lastDrag_.y) {
@@ -196,15 +205,24 @@ private:
             if(activity_.dragging()) {
                 lastDrag_=e.pt;
                 activity_.mouse(Action::motion,p,now());
+                requestFrame();
             }
             return false;
         }
-        if(message==WM_MOUSEWHEEL) return activity_.mouse(Action::wheel,p,now(),short(HIWORD(e.mouseData)));
+        if(message==WM_MOUSEWHEEL) {
+            if(!activity_.mouse(Action::wheel,p,now(),short(HIWORD(e.mouseData)))) return false;
+            requestFrame();
+            return true;
+        }
         if(message==WM_LBUTTONUP || message==WM_RBUTTONUP || message==WM_MBUTTONUP) {
             unsigned bit=message==WM_LBUTTONUP ? 1u : message==WM_RBUTTONUP ? 2u : 4u;
             if(!(consumed_&bit)) return false;
             consumed_&=~bit;
-            if(bit==1) activity_.mouse(Action::leftUp,p,now());
+            if(bit==1) {
+                if(activity_.dragging()) activity_.mouse(Action::motion,p,now());
+                activity_.mouse(Action::leftUp,p,now());
+            }
+            requestFrame();
             return true;
         }
         if(message!=WM_LBUTTONDOWN && message!=WM_RBUTTONDOWN && message!=WM_MBUTTONDOWN) return false;
@@ -213,6 +231,7 @@ private:
         if(!activity_.mouse(action,p,now())) return false;
         if(action==Action::leftDown) lastDrag_=e.pt;
         consumed_|=message==WM_LBUTTONDOWN?1u:message==WM_RBUTTONDOWN?2u:4u;
+        requestFrame();
         return true;
     }
     POINT lastDrag_{};
@@ -224,6 +243,12 @@ private:
     LRESULT handle(UINT m,WPARAM wp,LPARAM lp) {
         if(m==taskbar_) {updateTray(true);return 0;}
         switch(m) {
+        case renderMessage:
+            frameQueued_=false;
+            // WH_MOUSE_LL receives the new coordinates before GetCursorPos
+            // necessarily reflects them. Only poll on the fallback timer.
+            if(activity_.active()) frame(false);
+            return 0;
         case WM_TIMER: if(wp==pulse) frame();return 0;
         case WM_HOTKEY:
             if(wp==cancelId) activity_.dismiss(now());
