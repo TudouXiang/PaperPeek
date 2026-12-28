@@ -5,20 +5,20 @@
 <p align="center">掀开当前窗口的一角，看一眼下面的内容，继续在原处打字。</p>
 
 [![Desktop builds](https://github.com/TudouXiang/PaperPeek/actions/workflows/desktop.yml/badge.svg)](https://github.com/TudouXiang/PaperPeek/actions/workflows/desktop.yml)
-[![Windows Preview 2](https://img.shields.io/badge/Windows-preview%202-006f64)](https://github.com/TudouXiang/PaperPeek/releases/tag/windows-v0.1.0-preview.2)
+[![Preview 3](https://img.shields.io/badge/PaperPeek-preview%203-006f64)](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.3)
 
-**开发预览版** · Windows 11、Linux X11、GNOME 48 Wayland、macOS 14+。当前以 Windows 为主要实测平台。推荐先用内置练习熟悉操作，再用无敏感信息的文档试用。
+**开发预览版** · Windows 11、Linux X11、GNOME 48 Wayland、macOS 14+。Windows 版内置练习，可先试着边看消息边填写地址。其他平台请先使用无敏感信息的窗口。
 
-## 下载
+## 下载预览版 3
 
 | 平台 | 安装和运行 |
 | --- | --- |
-| [Windows 11 x64 便携包 · 预览版 2](https://github.com/TudouXiang/PaperPeek/releases/download/windows-v0.1.0-preview.2/PaperPeek-windows-x64.zip) | 先从托盘退出旧版。解压，打开 `PaperPeek.exe`，点击「打开练习」。程序未签名。 |
-| [Linux X11 x64 压缩包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/PaperPeek-linux-x11-x64.tar.gz) | 解压后运行 `./PaperPeek/bin/paperpeek`。基于 Ubuntu 24.04 构建，较老系统建议从源码编译。 |
-| [Linux GNOME 48 Wayland 扩展](https://github.com/TudouXiang/PaperPeek/releases/download/gnome-v0.1.0-preview.1/PaperPeek-gnome-48-wayland.zip) | 仅适用于 GNOME Shell 48。保留 ZIP，按下方说明安装。该扩展在桌面合成器内运行。 |
-| [macOS 14+ 通用包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/PaperPeek-macos-universal.zip) | 适用于 Apple 芯片和 Intel。将 `PaperPeek.app` 放入「应用程序」。仅有临时签名，未经 Apple 公证，系统可能阻止打开。 |
+| [Windows 11 x64 便携包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.3/PaperPeek-windows-x64.zip) | 先从托盘退出旧版。解压，打开 `PaperPeek.exe`，点击「打开练习」。程序未签名。 |
+| [Linux X11 x64 压缩包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.3/PaperPeek-linux-x11-x64.tar.gz) | 解压后运行 `./PaperPeek/bin/paperpeek`。基于 Ubuntu 24.04 构建，较老系统建议从源码编译。 |
+| [Linux GNOME 48 Wayland 扩展](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.3/PaperPeek-gnome-48-wayland.zip) | 仅适用于 GNOME Shell 48。保留 ZIP，按下方说明安装。该扩展在桌面合成器内运行。 |
+| [macOS 14+ 通用包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.3/PaperPeek-macos-universal.zip) | 适用于 Apple 芯片和 Intel。将 `PaperPeek.app` 放入「应用程序」。仅有临时签名，未经 Apple 公证，系统可能阻止打开。 |
 
-请按下载包核对 SHA-256，分别使用 [Windows 预览版 2 校验值](https://github.com/TudouXiang/PaperPeek/releases/download/windows-v0.1.0-preview.2/SHA256SUMS.txt)、[X11 和 macOS 预览版 1 校验值](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/SHA256SUMS.txt)或 [GNOME 48 扩展校验值](https://github.com/TudouXiang/PaperPeek/releases/download/gnome-v0.1.0-preview.1/SHA256SUMS.txt)。查看[测试范围、实测数据和复验方法](docs/acceptance.md)。
+四个下载包均来自[同一次构建](https://github.com/TudouXiang/PaperPeek/actions/runs/52276628082)。请使用 [SHA256SUMS.txt](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.3/SHA256SUMS.txt) 核对所选安装包。包内的说明保留构建时的旧版下载链接。最新入口请以本页或[发布页](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.3)为准。查看[测试范围、实测数据和复验方法](docs/acceptance.md)。
 
 ## 用半分钟试一遍
 
@@ -26,7 +26,7 @@
 
 1. 让光标留在「地址」输入框里，把鼠标移到右侧蓝绿色区域中央。
 2. 按住 **Ctrl + Alt + P**，查看下面的收件地址和跳动的时钟。
-3. 按一下鼠标中键固定，松开所有快捷键。在原输入框直接输入地址。把指针留在预览上，向下滚动查看门牌号，向上滚动返回消息。
+3. 按一下鼠标中键，或在预览上用触控板双指横滑一次。固定后松开所有快捷键。在原输入框直接输入地址。把指针留在预览上，向下滚动查看门牌号，向上滚动返回消息。
 4. 按 **Esc** 收起。关闭任意一个练习窗口即可结束练习。内容只在内存中保留。
 
 实际使用时，让下层窗口保持打开并覆盖要查看的位置。先在前台文档中定位插入点，然后只移动鼠标。预览按窗口原有位置、大小和可重叠范围显示。被最小化、已隐藏或自行暂停刷新的应用可能无法提供实时内容。
@@ -71,7 +71,7 @@ exclude=
 gnome-extensions install ./PaperPeek-gnome-48-wayland.zip
 ```
 
-保存工作后注销并重新登录，使 Shell 识别新扩展。然后运行以下命令，或在「扩展」应用中启用 PaperPeek 并打开设置。
+从早期版本升级时，先停用扩展，再运行 `gnome-extensions install --force ./PaperPeek-gnome-48-wayland.zip`。保存工作后注销并重新登录，使 Shell 识别新扩展。然后运行以下命令，或在「扩展」应用中启用 PaperPeek 并打开设置。
 
 ```sh
 gnome-extensions enable paperpeek@tudouxiang.github.io
@@ -125,6 +125,6 @@ Windows 的桌面测试会短暂显示小块测试色板，需要可交互桌面
 
 ## 当前范围
 
-本项目处于预览期。快捷键、固定和翻层已纳入首个可测试版本，以便完整走通边看边输入的场景。本机已在 Word 空白表格中配合模拟消息窗口完成输入验证。真实 Word 与微信组合、混合缩放多屏、不同应用的动态内容及完整性能指标仍需分平台验收。当前未附开源许可证。
+本项目处于预览期。已实现快捷键、临时固定、翻层、双指横滑、恢复时长调整和应用排除名单。本机已在 Word 空白表格中配合模拟消息窗口完成输入验证。真实 Word 与微信组合、混合缩放多屏、不同应用的动态内容及完整性能指标仍需分平台验收。当前未附开源许可证。
 
 有关覆盖层、输入路由和隐私边界的技术说明，请参阅[实现说明](docs/architecture.md)。
