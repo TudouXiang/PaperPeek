@@ -1,0 +1,90 @@
+<p align="center">
+  <img src="assets/paperpeek.svg" width="96" height="96" alt="">
+</p>
+<h1 align="center">PaperPeek</h1>
+<p align="center">掀开当前窗口的一角，看一眼下面的内容，继续在原处打字。</p>
+
+**开发预览版** · Windows 11、Linux X11、macOS 14+。当前以 Windows 为主要实测平台。推荐先用内置练习熟悉操作，再用无敏感信息的文档试用。
+
+## 用半分钟试一遍
+
+在 Windows 上运行 `PaperPeek.exe --demo`，也可以在托盘图标的右键菜单中选择「打开练习」。三个原生窗口会重叠打开。
+
+1. 让光标留在「地址」输入框里，把鼠标移到右侧蓝绿色区域中央。
+2. 按住 **Ctrl + Alt + P**，查看下面的收件地址和跳动的时钟。
+3. 按一下鼠标中键固定，松开所有快捷键。在原输入框直接输入地址。把指针留在预览上，向下滚动查看门牌号，向上滚动返回消息。
+4. 按 **Esc** 收起。关闭任意一个练习窗口即可结束练习。内容只在内存中保留。
+
+实际使用时，让下层窗口保持打开并覆盖要查看的位置。先在前台文档中定位插入点，然后只移动鼠标。预览按窗口原有位置、大小和可重叠范围显示。被最小化、已隐藏或自行暂停刷新的应用可能无法提供实时内容。
+
+## 操作
+
+| 动作 | 操作方式 |
+| --- | --- |
+| 快速查看 | 将鼠标移到当前窗口内，按住快捷键。最近的边缘自动掀起。 |
+| 自由掀角 | 按住快捷键，从任意一角按住鼠标左键向内拖。 |
+| 恢复 | 松开快捷键。默认恢复动画为 200 毫秒。 |
+| 固定 | 掀开期间按中键，然后松开快捷键。 |
+| 查看其他层 | 将指针放在预览上，向下滚动进入更深一层，向上滚动返回。 |
+| 收起固定预览 | 按 Esc 或在预览内单击左键。点击由预览处理。 |
+
+## 平台与设置
+
+- **Windows 11**　首次启动显示中文设置窗口。点击托盘图标可随时更改快捷键、恢复时长及要排除的进程名。右键可退出。配置文件位于 `%LOCALAPPDATA%\PaperPeek\settings.ini`。支持 `--settings`、`--demo` 和 `--background`。
+- **Linux**　在 X11 会话运行 `paperpeek`。修改 `$XDG_CONFIG_HOME/paperpeek/settings.ini`，默认是 `~/.config/paperpeek/settings.ini`，保存即重新加载。排除项使用 WM_CLASS。终端按 Ctrl + C 退出。原生 Wayland 窗口不在此后端的支持范围内。
+- **macOS 14+**　通过菜单栏进入设置。Ctrl 对应 Control，Alt 对应 Option。预览需要屏幕录制和辅助功能授权。排除项使用应用的 bundle ID。此后端需要真机交互验证。
+
+配置示例使用 UTF-8，排除项以英文逗号分隔。
+
+```ini
+hotkey=Ctrl+Alt+P
+restore_ms=200
+exclude=
+```
+
+快捷键应含 Ctrl 或 Alt，可选 Shift，搭配英文字母、数字或系统可用功能键。保留 F12 和 Alt + F4。修改时先注册新组合，检测到冲突会保留旧快捷键。系统或应用自己的局部快捷键未必能提前检测。恢复时长可设为 150 至 250 毫秒。
+
+## 隐私与边界
+
+PaperPeek 在本机运行。待机时不采集画面，预览结束时释放窗口图像资源。程序没有网络上传、录屏、音频录制或保存预览图片的功能。Windows 练习中输入的内容不会写入配置。
+
+遇到系统报告的捕获限制、已排除的窗口或无效的来源会停止选择或关闭预览。各平台提供的保护信号不同，无法保证识别所有受保护内容。建议把敏感应用加入排除名单。在共享屏幕或直播时，其他人也可能看到预览。
+
+## 构建与验证
+
+需要 CMake 3.20+ 和支持 C++20 的编译器。
+
+**Windows** 使用 Visual Studio 的「使用 C++ 的桌面开发」工作负载，或安装 MinGW-w64。在项目根目录运行以下命令。使用 MinGW 时可在第一条命令中加 `-G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release`。
+
+```powershell
+cmake -S . -B build
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --config Release --prefix dist
+.\dist\PaperPeek.exe --demo
+```
+
+**Ubuntu / Debian X11** 需要 XComposite、Render、Shape。Xvfb、xauth 和 libXtst 用于隔离的桌面集成测试。
+
+```sh
+sudo apt install build-essential cmake libx11-dev libxcomposite-dev libxrender-dev libxext-dev xvfb xauth libxtst-dev
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+./build/paperpeek
+```
+
+**macOS** 使用带 macOS 14 或更新 SDK 的 Xcode 工具链。
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+open build/PaperPeek.app
+```
+
+Windows 的桌面测试会短暂显示小块测试色板，需要可交互桌面。测试只使用专门创建的示例窗口。macOS 的启动自检不请求系统权限。
+
+## 当前范围
+
+本项目处于预览期。快捷键、固定和翻层已纳入首个可测试版本，以便完整走通边看边输入的场景。真实 Word 与微信组合、混合缩放多屏、不同应用的动态内容及完整性能指标仍需分平台验收。当前未附开源许可证。
