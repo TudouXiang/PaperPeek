@@ -282,6 +282,16 @@ void longClicks(Practice& app) {
     target.verify(1);
     app.send({app.mouse(MOUSEEVENTF_LEFTDOWN),app.mouse(MOUSEEVENTF_LEFTUP)});
     target.verify(2);
+    app.move(app.mark);
+    app.hold();
+    waitSurface(true);
+    app.send({app.mouse(MOUSEEVENTF_RIGHTDOWN)});
+    app.release();
+    waitSurface(false);
+    app.send({app.mouse(MOUSEEVENTF_RIGHTUP)});
+    target.verify(2);
+    app.send({app.mouse(MOUSEEVENTF_LEFTDOWN),app.mouse(MOUSEEVENTF_LEFTUP)});
+    target.verify(3);
     app.focus();
 }
 

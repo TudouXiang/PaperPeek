@@ -11,7 +11,9 @@ namespace fs=std::filesystem;
 constexpr wchar_t controlClass[]=L"PaperPeek.Control";
 constexpr UINT trayMessage=WM_APP+1;
 constexpr UINT renderMessage=WM_APP+2;
+constexpr UINT releaseMessage=WM_APP+3;
 constexpr UINT_PTR pulse=1;
+constexpr UINT_PTR releaseTimeout=2;
 constexpr int cancelId=12;
 
 double now() {
@@ -181,6 +183,8 @@ private:
             if(activity_.pinned()) activity_.dismiss(now());
             return;
         }
+        if(consumed_) return;
+        KillTimer(window_,releaseTimeout);
         POINT pos{};
         HWND fg=GetForegroundWindow();
         if(!GetCursorPos(&pos) || !fg || panels_.isSettings(fg)) return;
@@ -195,22 +199,20 @@ private:
         activity_.stop();
         if(escRegistered_) UnregisterHotKey(window_,cancelId);
         escRegistered_=false;
-        if(force) consumed_=0;
-        // Preserve button-up suppression if a dismissing click outlasts the
-        // restoration animation. Never leave an idle global hook installed.
-        if(!consumed_) {
-            if(mouse_) UnhookWindowsHookEx(mouse_);
-            mouse_=nullptr;
-            if(ticking_) CancelWaitableTimer(tick_);
-            ticking_=false;
-            KillTimer(window_,pulse);
-        }
+        if(ticking_) CancelWaitableTimer(tick_);
+        ticking_=false;
+        KillTimer(window_,pulse);
+        // An intercepted down may never appear in GetAsyncKeyState. Wait for
+        // its actual up, without ticking or retaining any preview surfaces.
+        // The watchdog also releases the hook if the mouse is unplugged.
+        if(!force && consumed_ && SetTimer(window_,releaseTimeout,10000,nullptr)) return;
+        KillTimer(window_,releaseTimeout);
+        consumed_=0;
+        if(mouse_) UnhookWindowsHookEx(mouse_);
+        mouse_=nullptr;
     }
     void frame(bool pollCursor=true) {
         if(!activity_.active()) {
-            if(!down(VK_LBUTTON)) consumed_&=~1u;
-            if(!down(VK_RBUTTON)) consumed_&=~2u;
-            if(!down(VK_MBUTTON)) consumed_&=~4u;
             end(false);
             return;
         }
@@ -250,15 +252,25 @@ private:
                 if(activity_.dragging()) activity_.mouse(Action::motion,p,now());
                 activity_.mouse(Action::leftUp,p,now());
             }
+            if(!consumed_ && !activity_.active())
+                PostMessageW(window_,releaseMessage,0,0);
             requestFrame();
             return true;
         }
         if(message!=WM_LBUTTONDOWN && message!=WM_RBUTTONDOWN && message!=WM_MBUTTONDOWN) return false;
+        unsigned bit=message==WM_LBUTTONDOWN?1u:message==WM_RBUTTONDOWN?2u:4u;
+        // A fresh down of the same button starts a new pair even if the
+        // device dropped the preceding up.
+        if(!activity_.active()) {
+            consumed_&=~bit;
+            if(!consumed_) PostMessageW(window_,releaseMessage,0,0);
+            return false;
+        }
         Action action=message==WM_LBUTTONDOWN?Action::leftDown:
                       message==WM_RBUTTONDOWN?Action::rightDown:Action::middleDown;
         if(!activity_.mouse(action,p,now())) return false;
         if(action==Action::leftDown) lastDrag_=e.pt;
-        consumed_|=message==WM_LBUTTONDOWN?1u:message==WM_RBUTTONDOWN?2u:4u;
+        consumed_|=bit;
         requestFrame();
         return true;
     }
@@ -277,7 +289,13 @@ private:
             // necessarily reflects them. Only poll on the fallback timer.
             if(activity_.active()) frame(false);
             return 0;
-        case WM_TIMER: if(wp==pulse) frame();return 0;
+        case releaseMessage:
+            if(!activity_.active() && !consumed_) end(true);
+            return 0;
+        case WM_TIMER:
+            if(wp==pulse && activity_.active()) frame();
+            if(wp==releaseTimeout && !activity_.active()) end(true);
+            return 0;
         case WM_HOTKEY:
             if(wp==cancelId) activity_.dismiss(now());
             else if(int(wp)==shortcut_.id()) begin();
