@@ -1,0 +1,85 @@
+name: Desktop
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            os: windows-2025
+          - platform: linux-x11-x64
+            os: ubuntu-24.04
+          - platform: macos-universal
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install X11 development files and test display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxcomposite-dev libxrender-dev libxext-dev libxtst-dev xvfb xauth
+      - name: Configure
+        shell: bash
+        run: |
+          args=(-DBUILD_TESTING=ON)
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            args+=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64")
+          fi
+          if [[ "$RUNNER_OS" != Windows ]]; then
+            args+=(-DCMAKE_BUILD_TYPE=Release)
+          fi
+          cmake -S . -B build "${args[@]}"
+      - name: Build
+        run: cmake --build build --parallel 4 --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --no-tests=error --output-on-failure --output-junit results.xml
+      - name: Keep test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-${{ matrix.platform }}
+          path: build/results.xml
+          if-no-files-found: ignore
+      - name: Install
+        run: cmake --install build --config Release --prefix dist/PaperPeek
+      - name: Make distribution
+        shell: bash
+        run: |
+          cp README.md dist/PaperPeek/
+          cd dist
+          case "$RUNNER_OS" in
+            macOS)
+              plutil -lint PaperPeek/PaperPeek.app/Contents/Info.plist
+              lipo -verify_arch arm64 x86_64 PaperPeek/PaperPeek.app/Contents/MacOS/PaperPeek
+              codesign --force --sign - PaperPeek/PaperPeek.app
+              codesign --verify --strict PaperPeek/PaperPeek.app
+              PaperPeek/PaperPeek.app/Contents/MacOS/PaperPeek --self-check
+              ditto -c -k --keepParent PaperPeek "PaperPeek-${{ matrix.platform }}.zip" ;;
+            Linux)
+              ./PaperPeek/bin/paperpeek --help
+              tar czf "PaperPeek-${{ matrix.platform }}.tar.gz" PaperPeek ;;
+            Windows)
+              7z a -tzip "PaperPeek-${{ matrix.platform }}.zip" PaperPeek ;;
+          esac
+      - name: Publish test build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PaperPeek-${{ matrix.platform }}
+          path: dist/PaperPeek-*
+          if-no-files-found: error
+          compression-level: 0

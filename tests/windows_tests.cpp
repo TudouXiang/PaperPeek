@@ -1,0 +1,225 @@
+#include "check.hpp"
+#include "peek.hpp"
+#include <windows.h>
+#include <dwmapi.h>
+#include <chrono>
+#include <string_view>
+
+#include "windows/desktop.hpp"
+using namespace peek;
+using namespace peek::win;
+namespace {
+constexpr Rect area{48,48,432,300};
+constexpr COLORREF red=RGB(209,68,55), blue=RGB(36,112,209), green=RGB(31,175,101);
+void paint(HWND w,COLORREF color) {
+    auto dc=GetDC(w);
+    RECT r{};
+    GetClientRect(w,&r);
+    auto brush=CreateSolidBrush(color);
+    FillRect(dc,&r,brush);
+    DeleteObject(brush);
+    ReleaseDC(w,dc);
+    ValidateRect(w,nullptr);
+}
+struct Sample {
+    HWND hwnd;
+    Sample(COLORREF color,bool normal=false) {
+        static const auto sampleClass=[]{
+            WNDCLASSW wc{};
+            wc.lpfnWndProc=DefWindowProcW;
+            wc.lpszClassName=L"PaperPeek.Test";
+            wc.hInstance=GetModuleHandleW(nullptr);
+            return RegisterClassW(&wc);
+        }();
+        hwnd=CreateWindowExW(normal?WS_EX_TOPMOST:WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TOPMOST,
+                              MAKEINTATOM(sampleClass),L"",WS_POPUP,area.x,area.y,
+                              area.w,area.h,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+        CHECK(hwnd);
+        ShowWindow(hwnd,SW_SHOWNOACTIVATE);
+        paint(hwnd,color);
+    }
+    ~Sample() { DestroyWindow(hwnd); }
+};
+void settle() {
+    MSG event;
+    for(int i=0;i<3;++i) {
+        while(PeekMessageW(&event,nullptr,0,0,PM_REMOVE)) {
+            TranslateMessage(&event);
+            DispatchMessageW(&event);
+        }
+        DwmFlush();
+    }
+}
+COLORREF colorAt(int x,int y) {
+    auto screen=GetDC(nullptr);
+    auto color=GetPixel(screen,x+area.x,y+area.y);
+    ReleaseDC(nullptr,screen);
+    return color;
+}
+bool similar(COLORREF a, COLORREF b) {
+    return std::abs(int(GetRValue(a))-int(GetRValue(b)))<15 &&
+           std::abs(int(GetGValue(a))-int(GetGValue(b)))<15 &&
+           std::abs(int(GetBValue(a))-int(GetBValue(b)))<15;
+}
+struct Pair {
+    Sample under{blue}, front{red};
+    Overlay view;
+    Fold fold=quick(area,{235,90},1);
+    void show() {
+        CHECK(view.open(front.hwnd,under.hwnd,area));
+        CHECK(view.paint(fold));
+        settle();
+    }
+};
+void live() {
+    Pair p;
+    settle();
+    CHECK(similar(colorAt(200,34),red));
+    CHECK(similar(colorAt(220,260),red));
+    CHECK(WindowFromPoint({268,308})==p.front.hwnd);
+    p.show();
+    CHECK(similar(colorAt(200,34),blue));
+    CHECK(similar(colorAt(220,260),red));
+    CHECK(!similar(colorAt(200,106),red));
+    CHECK(WindowFromPoint({248,82})!=p.front.hwnd);
+    CHECK(WindowFromPoint({268,308})==p.front.hwnd);
+    paint(p.under.hwnd,green);
+    settle();
+    CHECK(similar(colorAt(200,34),green));
+    CHECK(similar(colorAt(220,260),red));
+    p.view.close();
+    settle();
+    CHECK(similar(colorAt(200,34),red));
+    CHECK(WindowFromPoint({248,82})==p.front.hwnd);
+}
+void focus() {
+    Pair p;
+    auto fg=GetForegroundWindow();
+    auto before=bounds(p.front.hwnd);
+    CHECK(GetWindow(p.front.hwnd,GW_HWNDNEXT)==p.under.hwnd);
+    p.show();
+    CHECK(GetForegroundWindow()==fg);
+    CHECK(bounds(p.front.hwnd)==before);
+    CHECK(GetWindow(p.front.hwnd,GW_HWNDNEXT)==p.under.hwnd);
+    HWND hit=WindowFromPoint({248,82});
+    CHECK(hit!=p.under.hwnd && hit!=p.front.hwnd);
+    CHECK(GetWindowLongPtrW(hit,GWL_EXSTYLE)&WS_EX_NOACTIVATE);
+    CHECK(SendMessageW(hit,WM_MOUSEACTIVATE,WPARAM(hit),MAKELPARAM(HTCLIENT,WM_LBUTTONDOWN))
+          == MA_NOACTIVATE);
+    p.view.close();
+    CHECK(GetForegroundWindow()==fg);
+    CHECK(GetWindow(p.front.hwnd,GW_HWNDNEXT)==p.under.hwnd);
+    CHECK(bounds(p.front.hwnd)==before);
+}
+void protect() {
+    Pair p;
+    CHECK(SetWindowDisplayAffinity(p.under.hwnd, WDA_EXCLUDEFROMCAPTURE));
+    CHECK(!p.view.open(p.front.hwnd,p.under.hwnd,area));
+    CHECK(SetWindowDisplayAffinity(p.under.hwnd, WDA_NONE));
+    p.show();
+    CHECK(SetWindowDisplayAffinity(p.under.hwnd, WDA_MONITOR));
+    CHECK(!p.view.valid());
+    p.view.close();
+    CHECK(SetWindowDisplayAffinity(p.under.hwnd, WDA_NONE));
+    CHECK(SetWindowDisplayAffinity(p.front.hwnd, WDA_EXCLUDEFROMCAPTURE));
+    CHECK(!p.view.open(p.front.hwnd,p.under.hwnd,area));
+}
+void conflict() {
+    Sample p(red);
+    Shortcut a(p.hwnd);
+    CHECK(a.apply(*parseChord("Ctrl+Alt+F23")));
+    CHECK(RegisterHotKey(p.hwnd,198,MOD_CONTROL|MOD_SHIFT,VK_F22));
+    CHECK(!a.apply(*parseChord("Ctrl+Shift+F22")));
+    CHECK(!RegisterHotKey(p.hwnd,199,MOD_CONTROL|MOD_ALT,VK_F23));
+    CHECK(UnregisterHotKey(p.hwnd,198));
+    CHECK(a.apply(*parseChord("Ctrl+Shift+F22")));
+    CHECK(RegisterHotKey(p.hwnd,199,MOD_CONTROL|MOD_ALT,VK_F23));
+    UnregisterHotKey(p.hwnd,199);
+}
+void privateDesktop() {
+    auto desk=CreateDesktopW((L"PeekTest"+std::to_wstring(GetCurrentProcessId())).c_str(),
+                             nullptr,nullptr,0,GENERIC_ALL,nullptr);
+    CHECK(desk && SetThreadDesktop(desk));
+}
+void lifetime() {
+    privateDesktop();
+    Pair p;
+    p.show();
+    p.view.close();
+    settle();
+    auto count=[](DWORD what){return GetGuiResources(GetCurrentProcess(),what);};
+    auto gdi=count(GR_GDIOBJECTS), user=count(GR_USEROBJECTS);
+    for(int i=0;i<500;++i) {
+        CHECK(p.view.open(p.front.hwnd,p.under.hwnd,area));
+        CHECK(p.view.paint(p.fold.scaled(0.5+(i%5)*0.125)));
+        p.view.close();
+        CHECK(WindowFromPoint({248,82})==p.front.hwnd);
+    }
+    settle();
+    CHECK(count(GR_GDIOBJECTS)<=gdi+1);
+    CHECK(count(GR_USEROBJECTS)<=user+1);
+    CHECK(IsWindowVisible(p.front.hwnd));
+    CHECK(bounds(p.front.hwnd)==area);
+}
+void typing() {
+    privateDesktop();
+    Sample bottom(green,true), under(blue,true), front(red,true);
+    HWND edit=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,32,200,260,38,
+                              front.hwnd,nullptr,GetModuleHandleW(nullptr),nullptr);
+    CHECK(edit);
+    SetActiveWindow(front.hwnd);
+    SetFocus(edit);
+    CHECK(GetFocus()==edit);
+    Activity preview;
+    const Point pointer{235,90};
+    Settings s;
+    s.exclude="native_tests.exe";
+    CHECK(!preview.start(front.hwnd,pointer,s,100));
+    s.exclude.clear();
+    CHECK(preview.start(front.hwnd,pointer,s,200));
+    CHECK(preview.advance(320,true));
+    CHECK(preview.source()==under.hwnd);
+    CHECK(preview.mouse(Action::middleDown,pointer,325));
+    CHECK(preview.advance(355,false));
+    CHECK(preview.pinned() && GetFocus()==edit);
+    std::wstring address=L"\u9752\u5c71\u8def 26 \u53f7";
+    for(wchar_t c:address) {
+        CHECK(GetFocus()==edit);
+        SendMessageW(GetFocus(),WM_CHAR,c,0);
+    }
+    wchar_t typed[64]{};
+    GetWindowTextW(edit,typed,64);
+    CHECK(typed==address);
+    CHECK(preview.mouse(Action::wheel,pointer,360,-120));
+    CHECK(preview.advance(375,false) && preview.source()==bottom.hwnd);
+    CHECK(preview.mouse(Action::wheel,pointer,390,120));
+    CHECK(preview.advance(405,false) && preview.source()==under.hwnd);
+    CHECK(preview.mouse(Action::leftDown,pointer,410));
+    CHECK(!preview.advance(650,false));
+    CHECK(GetFocus()==edit && bounds(front.hwnd)==area);
+    CHECK(GetWindow(front.hwnd,GW_HWNDNEXT)==under.hwnd);
+    CHECK(GetWindow(under.hwnd,GW_HWNDNEXT)==bottom.hwnd);
+    CHECK(preview.start(front.hwnd,pointer,s,750));
+    CHECK(preview.advance(900,true));
+    preview.dismiss(901);
+    CHECK(!preview.advance(1120,true));
+    CHECK(GetFocus()==edit);
+    CHECK(preview.start(front.hwnd,pointer,s,1400));
+    ShowWindow(under.hwnd,SW_HIDE);
+    CHECK(!preview.advance(1560,true));
+    CHECK(!preview.active());
+}
+} // namespace
+
+int main(int argc,char** argv) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if(argc!=2) return 2;
+    try {
+#define CASE(name) if(std::string_view(argv[1])==#name) { name(); return 0; }
+        CASE(live) CASE(focus) CASE(protect) CASE(conflict) CASE(lifetime) CASE(typing)
+        throw std::runtime_error(std::string("unknown case: ")+argv[1]);
+    } catch (const std::exception& e) {
+        std::cerr<<e.what()<<"\n";
+        return 1;
+    }
+}

@@ -1,0 +1,321 @@
+#include "check.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <string_view>
+#include <vector>
+
+#include "peek.hpp"
+using namespace peek;
+
+namespace {
+constexpr Rect area{-1100, 80, 1000, 700};
+
+void nearest() {
+    for (auto [p, axis] : std::array<std::pair<Point,Point>, 5>{{
+             {{-1020, 430}, {1, 0}}, {{-110, 450}, {-1, 0}},
+             {{-650, 115}, {0, 1}}, {{-565, 665}, {0, -1}},
+             {{-600, 430}, {0, 1}}
+         }}) {
+        const auto f = quick(area, p, 1.5);
+        CHECK(dot(f.normal, axis) > 0.94);
+        CHECK(f.revealed(p));
+        CHECK(f.revealed(p + axis * 20));
+        CHECK(!f.revealed(p + axis * 180));
+    }
+    for (int x = -1100; x < -100; x += 13)
+        for (int y = 80; y < 780; y += 7) {
+            const Point p{double(x),double(y)};
+            CHECK(quick(area, p, 1).revealed(p));
+        }
+}
+
+void corners() {
+    for (auto [at, toward] : std::array<std::pair<Point, Point>,4>{{
+            {{-1099,82},{-700,380}}, {{-103,82},{-500,380}},
+            {{-1098,778},{-700,480}}, {{-103,778},{-500,480}}
+         }}) {
+        auto c = corner(area, at, 1);
+        CHECK(c.has_value());
+        auto f = drag(area, *c, toward, 1.25);
+        CHECK(f.revealed(at));
+        CHECK(!f.revealed(toward));
+        CHECK(std::abs(f.along(toward) - f.depth - f.back) < 0.01);
+        CHECK(f.ink(toward - f.normal * 3) >> 24 == 255);
+        CHECK(f.ink(toward + f.normal * 100) == 0);
+        CHECK(!drag(area, *c, *c, 1).revealed(at));
+    }
+    CHECK(!corner(area, {-1000,250}, 1));
+    CHECK(!corner(area, {-1101,80}, 1));
+}
+
+void clipped() {
+    const Rect source{-980, 98, 510, 500};
+    for (Point to : {Point{-400,650},Point{-1000,740},Point{-1099,180},Point{-20,10}}) {
+        auto f = drag(area, {-1100,80}, to, 1);
+        auto poly = f.polygon(source);
+        CHECK(poly.size() <= 5);
+        for (auto p : poly) {
+            CHECK(p.x >= -980.001 && p.x <= -469.999);
+            CHECK(p.y >= 97.999 && p.y <= 598.001);
+            CHECK(f.along(p) <= f.depth + 0.001);
+        }
+        for (int y = 80; y < 780; y += 3) {
+            const auto [l,r] = f.span(source, y);
+            for (int x = -1100; x < -100; x += 5) {
+                Point p{x+0.5, y+0.5};
+                CHECK((l <= x && x < r) == (source.contains(p) && f.revealed(p)));
+            }
+        }
+    }
+    CHECK((intersect({0,0,1,1}, {1,0,3,2}).empty()));
+}
+
+void lighting() {
+    const auto f = quick(area, {-600,150},1);
+    Point crease = f.origin + f.normal * f.depth;
+    CHECK(f.ink({-701,700}) == 0);
+    CHECK(f.ink({-600,80}) == 0);
+    CHECK(f.ink({-601, 150}) == 0);
+    const Point at = {-600,crease.y};
+    const auto sample = [&](double distance) {
+        return f.ink(at + f.normal * (distance + f.depth - f.along(at)));
+    };
+    CHECK((sample(-3) >> 24) > (sample(-20) >> 24));
+    CHECK((sample(1) >> 24) == 255);
+    CHECK((sample(1) & 255) < (sample(f.radius * 0.65) & 255));
+    CHECK((sample(f.back + 10) >> 24) < 200);
+    CHECK(sample(f.back + 90) == 0);
+    CHECK(f.scaled(0).ink(crease) == 0);
+    CHECK(f.scaled(0).polygon(area).empty());
+}
+
+void tiles() {
+    const Rect source{-1030,85,890,660};
+    auto verify = [&](Fold f) {
+        std::vector<int> count(source.w*source.h,0);
+        auto strips=f.tiles(source);
+        for(auto r: strips) {
+            CHECK(!r.empty() && intersect(source,r)==r);
+            for(int y=r.y; y<r.bottom(); ++y)
+                for(int x=r.x; x<r.right(); ++x)
+                    ++count[(y-source.y)*source.w+x-source.x];
+        }
+        for(int y=source.y; y<source.bottom(); ++y)
+            for(int x=source.x; x<source.right(); ++x) {
+                int n=count[(y-source.y)*source.w+x-source.x];
+                Point p{x+0.5,y+0.5};
+                CHECK(n<=1);
+                if(f.revealed(p)) CHECK(n==1);
+                if(n && !f.revealed(p)) CHECK((f.ink(p)>>24)==255);
+            }
+    };
+    for (auto at : {Point{-1099,82}, Point{-103,82},Point{-1098,778},Point{-103,778}}) {
+        for (auto p : {Point{-470,380},Point{-571,415},Point{-509,763},Point{-680,150}}) {
+            verify(drag(area,*corner(area,at,1),p,1));
+            verify(drag(area,*corner(area,at,1),p,1).scaled(0.08));
+        }
+        verify(quick(area,at,1));
+    }
+}
+
+void pin() {
+    Session s;
+    CHECK(!s.active());
+    s.begin(area, {-771, 199}, 1, 100);
+    s.tick(230);
+    s.pin();
+    s.release(234);
+    s.tick(700);
+    CHECK(s.pinned());
+    CHECK(s.fold().revealed({-771, 199}));
+    auto before = s.fold().depth;
+    s.move({-610, 352});
+    CHECK(s.fold().depth == before);
+    s.dismiss(750);
+    s.tick(1000);
+    CHECK(!s.active());
+    s.begin(area, {-1099,81}, 1, 1050);
+    CHECK(s.press({-1099,81}));
+    s.move({-701,381});
+    CHECK(s.fold().revealed({-1002,145}));
+    s.lift(1150);
+    s.pin();
+    s.release(1160);
+    CHECK(s.pinned());
+    s.abort();
+    CHECK(!s.active());
+}
+
+void restore() {
+    Session s;
+    s.begin(area, {-556,142}, 1, 0);
+    s.tick(150);
+    CHECK(!s.press({-556,142}));
+    auto depth = s.fold().depth;
+    s.release(155);
+    s.release(180);
+    s.tick(255);
+    CHECK(s.active());
+    CHECK(s.fold().depth > 0 && s.fold().depth < depth);
+    CHECK(!s.pin());
+    s.tick(356);
+    CHECK(!s.active());
+    s.begin(area, {-499,100}, 1, 500);
+    s.tick(530);
+    depth = s.fold().depth;
+    s.dismiss(530);
+    s.tick(531);
+    CHECK(s.fold().depth <= depth + 0.01);
+    s.begin(area, {-1098,779}, 1, 550);
+    s.tick(760);
+    CHECK(s.fold().revealed({-1099,775}));
+}
+
+void wheel() {
+    Session s;
+    s.begin(area, {-550,190}, 1, 100);
+    s.pin();
+    CHECK(!s.scroll(120, 3));
+    CHECK(!s.scroll(-45, 3));
+    CHECK(s.scroll(-75, 3));
+    CHECK(s.index() == 1);
+    CHECK(s.scroll(-120, 3));
+    CHECK(!s.scroll(-120, 3));
+    CHECK(s.index() == 2);
+    CHECK(s.scroll(240, 3));
+    CHECK(s.index() == 0);
+    s.dismiss(300);
+    CHECK(!s.scroll(-120, 3));
+}
+
+void chord() {
+    auto parsed = parseChord(" alt + Ctrl + p ");
+    CHECK(parsed && parsed->str() == "Ctrl+Alt+P");
+    CHECK(parseChord("Shift+Ctrl+F11")->str() == "Ctrl+Shift+F11");
+    CHECK(parseChord("Alt+5")->str() == "Alt+5");
+    for (auto bad : {"", "Ctrl", "P", "Ctrl+P+T", "Ctrl++F1", "Ctrl+Alt+",
+                     "Win+L", "Alt+Tab", "Ctrl+F12", "Ctrl+F25", "Alt+Alt+A",
+                     "Ctrl+F01", "Shift+K", "Alt+F4", "Ctrl+Shift+Esc"})
+        CHECK(!parseChord(bad));
+}
+
+void privacy() {
+    const Rect left{0,0,200,300}, right{200,0,500,300}, full{0,0,700,300};
+    const std::vector<Surface> windows{{1,left,false}, {2,right,false},
+                                       {3,full,true}, {4,full,false}};
+    const auto stack = layers(full, {400,100}, windows);
+    CHECK(stack.size() == 1 && stack[0].id == 2);
+    CHECK(layers(full, {50,50}, {{1,full,true},{2,full,false}}).empty());
+    CHECK(layers(full, {50,50}, {{1,right,false},{2,{100,100,150,150},false}}).size() == 2);
+    CHECK(layers(full, {50,50}, {{1,{900,10,10,10},false}}).empty());
+}
+
+void repeat() {
+    Session s;
+    for(int i=0; i<500; ++i) {
+        const double t=i*1000;
+        s.begin(area, {-990,445}, 1, t);
+        s.tick(t+120);
+        CHECK(s.index()==0 && !s.pinned());
+        if (i%2) s.pin();
+        s.scroll(-120,3);
+        s.release(t+125);
+        if(i%2) s.dismiss(t+140);
+        s.tick(t+400);
+        CHECK(!s.active());
+        CHECK(s.fold().polygon(area).empty());
+        CHECK(!s.scroll(-120,2));
+    }
+}
+
+void config() {
+    Settings s;
+    CHECK(s.chord.str()=="Ctrl+Alt+P");
+    auto v=readSettings("# comment\nhotkey=Alt+Shift+F9\r\nrestore_ms=230\nexclude=One.exe, notes, org.example.App\n");
+    CHECK(v && v->chord.str()=="Alt+Shift+F9" && v->restoreMs==230);
+    CHECK(v->excluded("oNe.ExE") && v->excluded("NOTES") && v->excluded("org.example.App"));
+    CHECK(!v->excluded("someone.exe") && !v->excluded(""));
+    CHECK(readSettings(v->text())->text()==v->text());
+    for(auto invalid : {"hotkey=oops","restore_ms=20","restore_ms=220junk","bad line","unknown_key=value"}) {
+        CHECK(!readSettings(invalid));
+    }
+}
+
+void input() {
+    Session s;
+    CHECK(!s.input(Action::leftDown,{-680,151},true,0).consume);
+    s.begin(area,{-680,151},1,100);
+    s.tick(250);
+    CHECK(!s.input(Action::leftDown,{-620,541},false,255).consume);
+    CHECK(s.input(Action::middleDown,{-620,541},false,260).consume && s.pinned());
+    s.release(270);
+    CHECK(!s.input(Action::wheel,{-620,541},false,275).consume);
+    CHECK(s.input(Action::wheel,{-680,151},true,276).consume);
+    CHECK(s.input(Action::leftDown,{-680,151},true,280).consume);
+    CHECK(s.closing());
+    CHECK(s.input(Action::rightDown,{-680,151},true,281).consume);
+    s.begin(area,{-1090,93},1,500);
+    s.tick(620);
+    CHECK(s.input(Action::leftDown,{-1090,93},true,625).consume && s.dragging());
+    CHECK(s.input(Action::motion,{-700,380},false,630).repaint);
+    CHECK(s.input(Action::leftUp,{-700,380},false,640).consume);
+    CHECK(s.held() && !s.dragging());
+    CHECK(!s.input(Action::middleDown,{90,90},false,650).consume);
+}
+
+void band() {
+    Rect a{-160,-160,320,320};
+    std::vector<Fold> folds;
+    for(auto p: {Point{-125,-125},Point{-81,60},Point{149,-59},Point{0,0},Point{-70,125},Point{-160,55},Point{48,160}}) {
+        folds.push_back(quick(a,p,1.25));
+        folds.push_back(drag(a,{-160,-160},p,1.25));
+        folds.push_back(drag(a,{160,160},p,1.25));
+    }
+    for(auto f:folds) {
+        if(f.depth<=0) continue;
+        auto r=f.band();
+        CHECK(!r.empty());
+        std::vector<uint32_t> pixels((r.w+4)*r.h,0xaaaaaaaa);
+        f.raster(r,pixels.data(),r.w+4);
+        for(int y=a.y;y<a.bottom();++y) for(int x=a.x;x<a.right();++x) {
+            Point sample{x+0.5,y+0.5};
+            auto pixel=r.contains(sample)?pixels[(y-r.y)*(r.w+4)+(x-r.x)]:0;
+            const auto ref=f.ink(sample);
+            for(unsigned shift: {0u,8u,16u,24u}) {
+                CHECK(std::abs(int((pixel>>shift)&255)-int((ref>>shift)&255))<=1);
+            }
+        }
+        for(int y=0;y<r.h;y++) CHECK(pixels[(y+1)*(r.w+4)-1]==0xaaaaaaaa);
+    }
+}
+
+void retina() {
+    const Rect frame{-1200,-200,840,630};
+    CHECK((localBottomUp({-1170,-140,250,170},frame)==Rect{30,400,250,170}));
+    CHECK((localBottomUp({-1260,-400,780,520},frame)==Rect{-60,310,780,520}));
+    auto f=quick(frame,{-450,-100},1);
+    auto twice=f.pixels(2);
+    CHECK((twice.area==Rect{-2400,-400,1680,1260}));
+    for(int y=-195;y<430;y+=7)
+        for(int x=-1195;x<-360;x+=5) {
+            Point p{double(x),double(y)};
+            CHECK(f.revealed(p)==twice.revealed(p*2));
+            CHECK(f.ink(p)==twice.ink(p*2));
+        }
+}
+}
+
+int main(int argc, char** argv) {
+    if (argc != 2) return 2;
+    try {
+#define CASE(name) if (std::string_view(argv[1]) == #name) { name(); return 0; }
+        CASE(nearest) CASE(corners) CASE(clipped) CASE(lighting) CASE(tiles)
+        CASE(pin) CASE(restore) CASE(wheel) CASE(chord) CASE(privacy) CASE(repeat)
+        CASE(config) CASE(input) CASE(band) CASE(retina)
+        throw std::runtime_error(std::string(argv[1]) + " unknown case");
+    } catch(const std::exception& e) {
+        std::cerr << e.what() << "\n";
+        return 1;
+    }
+}
