@@ -196,6 +196,95 @@ struct Practice {
         if(!data.empty()) fs::remove(data,ignored);
     }
 };
+// A separate native receiver counts the actual messages delivered after the
+// overlay disappears. It runs only on the disposable hosted test desktop.
+struct ClickTarget {
+    int presses{},releases{};
+    HWND window{};
+    static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp) {
+        if(m==WM_NCCREATE)
+            SetWindowLongPtrW(w,GWLP_USERDATA,LONG_PTR(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
+        auto* self=reinterpret_cast<ClickTarget*>(GetWindowLongPtrW(w,GWLP_USERDATA));
+        if(self) {
+            if(m==WM_LBUTTONDOWN || m==WM_RBUTTONDOWN || m==WM_MBUTTONDOWN) ++self->presses;
+            if(m==WM_LBUTTONUP || m==WM_RBUTTONUP || m==WM_MBUTTONUP) ++self->releases;
+        }
+        return DefWindowProcW(w,m,wp,lp);
+    }
+    void pump() const {
+        MSG m{};
+        while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    }
+    void verify(int n) const {
+        pump();
+        std::cout<<"Delivered "<<presses<<" presses and "<<releases<<" releases, expected "<<n<<" pairs\n";
+        CHECK(presses==n && releases==n);
+    }
+    ~ClickTarget() { if(window) DestroyWindow(window); }
+};
+void longClicks(Practice& app) {
+    std::cout<<"Testing press and release delivery after the overlay has closed\n";
+    ClickTarget target;
+    WNDCLASSW wc{};
+    wc.lpfnWndProc=ClickTarget::proc;
+    wc.hInstance=GetModuleHandleW(nullptr);
+    wc.lpszClassName=L"PaperPeek.ClickTarget";
+    wc.hbrBackground=reinterpret_cast<HBRUSH>(GetStockObject(WHITE_BRUSH));
+    CHECK(RegisterClassW(&wc));
+    RECT r{};
+    CHECK(GetClientRect(app.form,&r));
+    target.window=CreateWindowW(wc.lpszClassName,L"PaperPeek click test",WS_POPUP,
+        app.origin.x,app.origin.y,r.right,r.bottom,nullptr,nullptr,wc.hInstance,&target);
+    CHECK(target.window);
+    ShowWindow(target.window,SW_SHOW);
+    SetForegroundWindow(target.window);
+    SetFocus(target.window);
+    app.form=app.edit=target.window;
+    target.pump();
+    app.focus();
+    auto waitSurface=[&](bool visible) {
+        app.waitFor([&]{
+            target.pump();
+            return (FindWindowW(L"PaperPeek.Surface",nullptr)!=nullptr)==visible;
+        },"Unexpected preview visibility during click test");
+        Sleep(155);
+        app.focus();
+    };
+    app.move(app.mark);
+    CHECK(WindowFromPoint(app.mark)==target.window);
+    app.hold();
+    waitSurface(true);
+    app.send({app.mouse(MOUSEEVENTF_MIDDLEDOWN)});
+    app.release();
+    app.move(app.at(80,350));
+    app.send({app.mouse(MOUSEEVENTF_MIDDLEUP)});
+    target.verify(0);
+    app.move(app.mark);
+    CHECK(WindowFromPoint(app.mark)!=target.window);
+    app.send({app.mouse(MOUSEEVENTF_LEFTDOWN)});
+    waitSurface(false);
+    CHECK(WindowFromPoint(app.mark)==target.window);
+    app.send({app.mouse(MOUSEEVENTF_LEFTUP)});
+    target.verify(0);
+    app.send({app.mouse(MOUSEEVENTF_LEFTDOWN),app.mouse(MOUSEEVENTF_LEFTUP)});
+    target.verify(1);
+    app.move(app.at(12,12));
+    app.hold();
+    waitSurface(true);
+    app.send({app.mouse(MOUSEEVENTF_LEFTDOWN)});
+    app.move(app.at(360,200));
+    app.release();
+    waitSurface(false);
+    app.send({app.mouse(MOUSEEVENTF_LEFTUP)});
+    target.verify(1);
+    app.send({app.mouse(MOUSEEVENTF_LEFTDOWN),app.mouse(MOUSEEVENTF_LEFTUP)});
+    target.verify(2);
+    app.focus();
+}
+
 void interact(bool baseline) {
     Practice app;
     app.start();
@@ -303,6 +392,7 @@ void interact(bool baseline) {
     std::cout<<"],\"dragRegionMs\":[";
     for(int i=0;i<samples;++i) std::cout<<(i?",":"")<<regions[i];
     std::cout<<"],\"clockChangedPixels\":"<<different<<"}\n";
+    if(!baseline) longClicks(app);
 }
 } // namespace
 

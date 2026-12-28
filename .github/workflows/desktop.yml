@@ -99,10 +99,10 @@ jobs:
       - name: Make distribution
         shell: bash
         run: |
-          cp README.md dist/PaperPeek/
           cd dist
           case "$RUNNER_OS" in
             macOS)
+              cp ../docs/macos.md PaperPeek/README.md
               plutil -lint PaperPeek/PaperPeek.app/Contents/Info.plist
               lipo PaperPeek/PaperPeek.app/Contents/MacOS/PaperPeek -verify_arch arm64 x86_64
               codesign --force --sign - PaperPeek/PaperPeek.app
@@ -114,6 +114,7 @@ jobs:
               cp ../docs/linux-x11.md PaperPeek/README.md
               tar czf "PaperPeek-${{ matrix.platform }}.tar.gz" PaperPeek ;;
             Windows)
+              cp ../docs/windows.md PaperPeek/README.md
               7z a -tzip "PaperPeek-${{ matrix.platform }}.zip" PaperPeek ;;
           esac
       - name: Verify X11 pointer handling on virtual monitor layouts

@@ -2,6 +2,25 @@
 #include <unistd.h>
 
 namespace peek::mac {
+Response Buttons::press(Session& session,Action action,Point p,bool hit,double t) {
+    const auto response=session.input(action,p,hit,t);
+    if(response.consume)
+        consumed_|=action==Action::leftDown?1u:action==Action::rightDown?2u:4u;
+    return response;
+}
+bool Buttons::release(Session& session,CGEventType type,double t) {
+    const unsigned bit=type==kCGEventLeftMouseUp?1u:type==kCGEventRightMouseUp?2u:4u;
+    if(!(consumed_&bit)) return false;
+    consumed_&=~bit;
+    if(bit==1u) session.lift(t);
+    return true;
+}
+bool Buttons::drag(Session& session,Point p) {
+    if(!(consumed_&1u)) return false;
+    session.move(p);
+    return true;
+}
+
 std::optional<UInt32> keyCode(const Chord& c) {
     static const UInt32 letters[]={
         kVK_ANSI_A,kVK_ANSI_B,kVK_ANSI_C,kVK_ANSI_D,kVK_ANSI_E,kVK_ANSI_F,kVK_ANSI_G,

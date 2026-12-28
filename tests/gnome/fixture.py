@@ -24,8 +24,9 @@ def update():
 
 
 def pressed(_window, event):
+    action = 'release' if event.type == Gdk.EventType.BUTTON_RELEASE else 'button'
     with open('input.txt', 'a', encoding='ascii') as file:
-        file.write(f'button {event.button} {_window.get_title()}\n')
+        file.write(f'{action} {event.button} {_window.get_title()}\n')
     return True
 
 
@@ -42,8 +43,9 @@ def show():
     win.set_name('paper' + str(i))
     win.set_default_size(810, 562)
     win.set_decorated(False)
-    win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.KEY_PRESS_MASK)
+    win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.KEY_PRESS_MASK)
     win.connect('button-press-event', pressed)
+    win.connect('button-release-event', pressed)
     win.connect('key-press-event', typed)
     win.maximize()
     win.show_all()

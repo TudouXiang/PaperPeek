@@ -38,6 +38,7 @@ NSTextField* field(NSView* parent,NSString* name,NSString* value,int y) {
 @interface PPController : NSObject <NSApplicationDelegate,NSMenuDelegate>
 - (void)shortcut:(UInt32)identifier pressed:(BOOL)pressed;
 - (BOOL)mouse:(CGEventRef)event type:(CGEventType)type;
+- (void)finishClick;
 - (void)stop;
 @end
 
@@ -75,7 +76,7 @@ static CGEventRef mouseTap(CGEventTapProxy,CGEventType type,CGEventRef event,voi
     double _checkAt;
     uint64_t _generation;
     CGWindowID _window;
-    unsigned _consumed;
+    peek::mac::Buttons _buttons;
     BOOL _dirty;
 }
 
@@ -210,25 +211,28 @@ static CGEventRef mouseTap(CGEventTapProxy,CGEventType type,CGEventRef event,voi
 }
 
 - (BOOL)mouse:(CGEventRef)event type:(CGEventType)type {
-    if(!_session.active() || !event) return NO;
+    if(!event) return NO;
     auto location=CGEventGetLocation(event);
     peek::Point p{location.x,location.y};
     auto button=CGEventGetIntegerValueField(event,kCGMouseEventButtonNumber);
     if((type==kCGEventOtherMouseUp || type==kCGEventOtherMouseDown) && button!=2) return NO;
-    unsigned bit=type==kCGEventLeftMouseDown || type==kCGEventLeftMouseUp?1u:
-                 type==kCGEventRightMouseDown || type==kCGEventRightMouseUp?2u:4u;
     if(type==kCGEventLeftMouseDragged) {
-        if(!(_consumed&1u)) return NO;
-        _session.move(p);
+        if(!_buttons.drag(_session,p)) return NO;
         _dirty=YES;
         return YES;
     }
     if(type==kCGEventLeftMouseUp || type==kCGEventRightMouseUp || type==kCGEventOtherMouseUp) {
-        if(!(_consumed&bit)) return NO;
-        _consumed&=~bit;
-        if(bit==1u) _session.lift(now());
+        if(!_buttons.release(_session,type,now())) return NO;
+        if(!_session.active() && !_buttons.pending()) {
+            // Perform teardown after returning from the event tap callback.
+            const auto generation=_generation;
+            dispatch_async(dispatch_get_main_queue(),^{
+                if(self->_generation==generation) [self stop];
+            });
+        }
         return YES;
     }
+    if(!_session.active()) return NO;
     const auto& fold=_session.fold();
     auto& source=_selection.below[_session.index()];
     bool hit=(fold.revealed(p) && source.bounds.contains(p)) || (fold.ink(p)>>24)!=0;
@@ -251,12 +255,11 @@ static CGEventRef mouseTap(CGEventTapProxy,CGEventType type,CGEventRef event,voi
         if(y && _session.scroll(y,_selection.below.size())) _dirty=YES;
         return YES;
     }
-    auto action=bit==1?peek::Action::leftDown:bit==2?peek::Action::rightDown:peek::Action::middleDown;
-    auto response=_session.input(action,p,hit,now());
+    auto action=type==kCGEventLeftMouseDown?peek::Action::leftDown:
+                type==kCGEventRightMouseDown?peek::Action::rightDown:peek::Action::middleDown;
+    auto response=_buttons.press(_session,action,p,hit,now());
     if(response.repaint) _dirty=YES;
-    if(!response.consume) return NO;
-    _consumed|=bit;
-    return YES;
+    return response.consume;
 }
 
 - (BOOL)valid {
@@ -296,7 +299,7 @@ static CGEventRef mouseTap(CGEventTapProxy,CGEventType type,CGEventRef event,voi
     const double t=now();
     if(_session.held() && !heldModifiers(_settings.chord)) _session.release(t);
     if(_session.tick(t)) _dirty=YES;
-    if(!_session.active()) {[self stop]; return;}
+    if(!_session.active()) {[self finishClick]; return;}
     const bool changed=_selection.below[_session.index()].id!=_window;
     if(t>=_checkAt || changed) {
         if(![self valid] || !CGEventTapIsEnabled(_tap)) { [self stop]; return; }
@@ -323,6 +326,7 @@ static CGEventRef mouseTap(CGEventTapProxy,CGEventType type,CGEventRef event,voi
         if(_session.pinned()) _session.dismiss(now());
         return;
     }
+    if(_buttons.pending()) return;
     [self stop];
     if(!CGPreflightScreenCaptureAccess() || !AXIsProcessTrusted()) {
         NSBeep();
@@ -349,13 +353,29 @@ static CGEventRef mouseTap(CGEventTapProxy,CGEventType type,CGEventRef event,voi
     [self frame:_timer];
 }
 
-- (void)stop {
+- (void)stopPreview {
     ++_generation;
     [_timer invalidate];
     _timer=nil;
     _session.abort();
     [_preview stop];
     if(_escape) {UnregisterEventHotKey(_escape); _escape=nullptr;}
+    _window=0;
+    _selection={};
+}
+- (void)finishClick {
+    if(!_buttons.pending()) { [self stop]; return; }
+    [self stopPreview];
+    // Never retain the tap indefinitely if a device is disconnected.
+    const auto generation=_generation;
+    __weak PPController* weakSelf=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        PPController* app=weakSelf;
+        if(app && app->_generation==generation) [app stop];
+    });
+}
+- (void)stop {
+    [self stopPreview];
     if(_source) {
         CFRunLoopRemoveSource(CFRunLoopGetMain(),_source,kCFRunLoopCommonModes);
         CFRelease(_source);
@@ -366,9 +386,7 @@ static CGEventRef mouseTap(CGEventTapProxy,CGEventType type,CGEventRef event,voi
         CFRelease(_tap);
         _tap=nullptr;
     }
-    _consumed=0;
-    _window=0;
-    _selection={};
+    _buttons.clear();
 }
 - (void)applicationWillTerminate:(NSNotification*)notification {
     (void)notification;

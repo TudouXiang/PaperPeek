@@ -24,6 +24,11 @@ const requiredModifiers = combo =>
 // Keep a full pointer surface for grabbing any corner while held. Once
 // pinned, the original application must receive clicks on untouched paper.
 const Surface = GObject.registerClass(class PaperPeekSurface extends St.Widget {
+    holdPointer() {
+        this._boxes = null;
+        this.queue_relayout();
+    }
+
     restrict(fold, frame, source) {
         const {width, height} = frame;
         const boxes = [];
@@ -159,6 +164,8 @@ export default class PaperPeek extends Extension {
     }
 
     _start() {
+        if (this._pending)
+            return;
         if (this._view) {
             if (this._pinned)
                 this._close();
@@ -277,7 +284,7 @@ export default class PaperPeek extends Extension {
         this._clone.set_size(actor.width, actor.height);
         this._view.add_child(this._clone);
         this._draw(this._fold);
-        if (this._pinned)
+        if (this._pinned && !this._consumed.size)
             this._view.restrict(this._fold, this._frame, layer.bounds);
         return true;
     }
@@ -308,7 +315,7 @@ export default class PaperPeek extends Extension {
                 return;
             this._timeline = this._opening = null;
             if (close)
-                this._stop();
+                this._stop(true);
             else
                 this._draw(target);
         });
@@ -323,7 +330,8 @@ export default class PaperPeek extends Extension {
             this._draw(this._opening);
             this._timeline = this._opening = null;
         }
-        this._view.restrict(this._fold, this._frame, this._layers[this._index].bounds);
+        if (!this._consumed.size)
+            this._view.restrict(this._fold, this._frame, this._layers[this._index].bounds);
     }
 
     _horizontalScroll(amount) {
@@ -349,6 +357,24 @@ export default class PaperPeek extends Extension {
         const type = event.type();
         const stop = Clutter.EVENT_STOP;
         const pass = Clutter.EVENT_PROPAGATE;
+        if (type === E.BUTTON_RELEASE) {
+            const b = event.get_button();
+            if (!this._consumed.delete(b))
+                return pass;
+            if (this._pending) {
+                if (!this._consumed.size)
+                    this._stop();
+            } else if (b === 1 && this._anchor) {
+                this._anchor = null;
+                if (!this._moved || this._fold.depth < 1)
+                    this._close();
+            } else if (this._pinned && !this._closing && !this._consumed.size) {
+                this._view.restrict(this._fold, this._frame, this._layers[this._index].bounds);
+            }
+            return stop;
+        }
+        if (this._pending)
+            return pass;
         if (type === E.KEY_PRESS || type === E.KEY_RELEASE) {
             const key = event.get_key_symbol();
             if (key === Clutter.KEY_Escape) {
@@ -357,7 +383,7 @@ export default class PaperPeek extends Extension {
             }
             return pass;
         }
-        if (![E.BUTTON_PRESS, E.BUTTON_RELEASE, E.MOTION, E.SCROLL].includes(type))
+        if (![E.BUTTON_PRESS, E.MOTION, E.SCROLL].includes(type))
             return pass;
         const [gx, gy] = event.get_coords();
         const {width, height} = this._frame;
@@ -373,23 +399,17 @@ export default class PaperPeek extends Extension {
             }
             return stop;
         }
-        if (type === E.BUTTON_RELEASE) {
-            const b = event.get_button();
-            if (!this._consumed.delete(b))
-                return pass;
-            if (b === 1 && this._anchor) {
-                this._anchor = null;
-                if (!this._moved || this._fold.depth < 1)
-                    this._close();
-            }
-            return stop;
-        }
         if (!within(this._frame, gx, gy))
             return pass;
         const inside = within(this._layers[this._index].bounds, gx, gy);
         const covered = hit(this._fold, width, height, x, y, inside);
-        if (this._closing)
+        if (this._closing) {
+            if (covered && type === E.BUTTON_PRESS) {
+                this._consumed.add(event.get_button());
+                this._view.holdPointer();
+            }
             return covered ? stop : pass;
+        }
         if (type === E.SCROLL) {
             if (this._pinned && !covered)
                 return pass;
@@ -425,6 +445,7 @@ export default class PaperPeek extends Extension {
             return pass;
         }
         this._consumed.add(b);
+        this._view.holdPointer();
         return stop;
     }
 
@@ -436,20 +457,45 @@ export default class PaperPeek extends Extension {
         this._animate(true);
     }
 
-    _stop() {
+    _stop(finishClick = false) {
         if (this._escape) {
             Main.wm.allowKeybinding(Meta.external_binding_name_for_action(this._escape), Shell.ActionMode.NONE);
             global.display.ungrab_accelerator(this._escape);
             this._escape = 0;
         }
-        if (this._capture)
-            global.stage.disconnect(this._capture);
         if (this._check)
             GLib.Source.remove(this._check);
-        this._capture = this._check = 0;
+        this._check = 0;
         this._timeline?.stop();
         this._timeline = this._opening = null;
-        this._view?.destroy();
+        if (this._pending)
+            GLib.Source.remove(this._pending);
+        this._pending = 0;
+        // Mutter routes pointer events directly to the client if there is
+        // no reactive actor left under the pointer. Remove all preview data
+        // immediately, keeping only an empty actor until button release.
+        if (finishClick && this._consumed?.size) {
+            this._clone?.destroy();
+            this._view.clear_effects();
+            this._guard = this._view;
+            this._guard.set_position(0, 0);
+            this._guard.set_size(global.stage.width, global.stage.height);
+            this._guard.holdPointer();
+            // Recover if the mouse disconnects before delivering a release.
+            this._pending = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 10, () => {
+                this._pending = 0;
+                this._stop();
+                return GLib.SOURCE_REMOVE;
+            });
+        } else {
+            this._view?.destroy();
+            this._guard?.destroy();
+            this._guard = null;
+            if (this._capture)
+                global.stage.disconnect(this._capture);
+            this._capture = 0;
+            this._consumed?.clear();
+        }
         this._view = this._clone = this._front = this._effect = null;
         this._layers = this._anchor = this._frame = this._fold = null;
     }
