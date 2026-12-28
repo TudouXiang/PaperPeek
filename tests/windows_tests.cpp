@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "windows/desktop.hpp"
+#include "windows_child.hpp"
 using namespace peek;
 using namespace peek::win;
 namespace {
@@ -136,10 +137,11 @@ void conflict() {
     CHECK(RegisterHotKey(p.hwnd,199,MOD_CONTROL|MOD_ALT,VK_F23));
     UnregisterHotKey(p.hwnd,199);
 }
-void privateDesktop() {
-    auto desk=CreateDesktopW((L"PeekTest"+std::to_wstring(GetCurrentProcessId())).c_str(),
-                             nullptr,nullptr,0,GENERIC_ALL,nullptr);
+std::wstring privateDesktop() {
+    auto name=L"PeekTest"+std::to_wstring(GetCurrentProcessId());
+    auto desk=CreateDesktopW(name.c_str(),nullptr,nullptr,0,GENERIC_ALL,nullptr);
     CHECK(desk && SetThreadDesktop(desk));
+    return name;
 }
 void lifetime() {
     privateDesktop();
@@ -210,23 +212,122 @@ void typing() {
     CHECK(!preview.active());
 }
 
-void repeated() {
-    privateDesktop();
+// The focus owner initializes input method services asynchronously. Keep it
+// in another process so these handles cannot skew the overlay measurements.
+void checkTestDesktop() {
+    wchar_t name[80]{};
+    DWORD n{};
+    CHECK(GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()),UOI_NAME,name,sizeof(name),&n));
+    CHECK(std::wstring_view(name).starts_with(L"PeekTest"));
+}
+void fixture() {
+    checkTestDesktop();
     Sample bottom(green,true),under(blue,true),front(red,true);
     HWND edit=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE,90,210,260,35,
-                              front.hwnd,nullptr,GetModuleHandleW(nullptr),nullptr);
+                              front.hwnd,reinterpret_cast<HMENU>(INT_PTR(10)),GetModuleHandleW(nullptr),nullptr);
     CHECK(edit);
     SetActiveWindow(front.hwnd);
     SetFocus(edit);
+    CHECK(GetFocus()==edit);
+    SetWindowTextW(front.hwnd,L"PaperPeek.Fixture");
+    const auto deadline=GetTickCount64()+180000;
+    while(IsWindow(front.hwnd) && GetTickCount64()<deadline) {
+        MSG m{};
+        while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        MsgWaitForMultipleObjects(0,nullptr,FALSE,100,QS_ALLINPUT);
+    }
+}
+
+void launchChild(DesktopChild& child,std::wstring& desktop,const wchar_t* mode) {
+    wchar_t exe[32768]{};
+    CHECK(GetModuleFileNameW(nullptr,exe,DWORD(std::size(exe))));
+    child.start(exe,L"\""+std::wstring(exe)+L"\" "+mode,desktop);
+}
+
+// Exit without unwinding the overlay, just as a process termination would.
+void pinnedChild() {
+    checkTestDesktop();
+    auto front=FindWindowW(L"PaperPeek.Test",L"PaperPeek.CrashTest");
+    CHECK(front);
+    Activity app;
+    const Point p{235,90};
+    CHECK(app.start(front,p,Settings{},0) && app.advance(120,true));
+    CHECK(app.mouse(Action::middleDown,p,125) && app.advance(150,false) && app.pinned());
+    CHECK(FindWindowW(L"PaperPeek.Surface",nullptr));
+    auto signal=CreateWindowW(L"STATIC",L"PaperPeek.Pinned",WS_POPUP,0,0,1,1,nullptr,nullptr,
+                              GetModuleHandleW(nullptr),nullptr);
+    CHECK(signal);
+    MSG m{};
+    while(GetMessageW(&m,nullptr,0,0)>0) {
+        TranslateMessage(&m);
+        DispatchMessageW(&m);
+    }
+}
+
+void interrupted() {
+    auto desktop=privateDesktop();
+    Sample under(blue,true),front(red,true);
+    HWND edit=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE,50,200,210,35,
+                             front.hwnd,nullptr,GetModuleHandleW(nullptr),nullptr);
+    CHECK(edit);
+    SetActiveWindow(front.hwnd);
+    SetFocus(edit);
+    CHECK(GetFocus()==edit && SetWindowTextW(front.hwnd,L"PaperPeek.CrashTest"));
+    DesktopChild child;
+    launchChild(child,desktop,L"pinnedChild");
+    auto deadline=GetTickCount64()+30000;
+    HWND signal=nullptr;
+    while(!signal && GetTickCount64()<deadline) {
+        settle();
+        CHECK(WaitForSingleObject(child.info.hProcess,10)==WAIT_TIMEOUT);
+        signal=FindWindowW(L"STATIC",L"PaperPeek.Pinned");
+    }
+    DWORD pid{};
+    CHECK(signal && GetWindowThreadProcessId(signal,&pid) && pid==child.info.dwProcessId);
+    CHECK(FindWindowW(L"PaperPeek.Surface",nullptr) && GetFocus()==edit);
+    CHECK(TerminateProcess(child.info.hProcess,93));
+    CHECK(WaitForSingleObject(child.info.hProcess,10000)==WAIT_OBJECT_0);
+    settle();
+    CHECK(!FindWindowW(L"PaperPeek.Surface",nullptr));
+    CHECK(GetFocus()==edit && GetWindow(front.hwnd,GW_HWNDNEXT)==under.hwnd);
+    CHECK(bounds(front.hwnd)==area && bounds(under.hwnd)==area);
+    SendMessageW(GetFocus(),WM_CHAR,L'X',1);
+    wchar_t value[4]{};
+    CHECK(GetWindowTextW(edit,value,4)==1 && value[0]==L'X');
+}
+
+void repeated() {
+    auto desktop=privateDesktop();
+    DesktopChild child;
+    launchChild(child,desktop,L"fixture");
+    const auto deadline=GetTickCount64()+30000;
+    HWND front=nullptr;
+    while(!front && GetTickCount64()<deadline) {
+        CHECK(WaitForSingleObject(child.info.hProcess,25)==WAIT_TIMEOUT);
+        front=FindWindowW(L"PaperPeek.Test",L"PaperPeek.Fixture");
+    }
+    CHECK(front);
+    auto sibling=[](HWND w){return GetWindow(w,GW_HWNDNEXT);};
+    HWND under=sibling(front),bottom=sibling(under),edit=GetDlgItem(front,10);
+    CHECK(edit && under && bottom);
+    for(HWND w:{front,under,bottom,edit}) {
+        DWORD pid{};
+        GetWindowThreadProcessId(w,&pid);
+        CHECK(pid==child.info.dwProcessId);
+    }
+    auto checkFocus=[&]{
+        GUITHREADINFO gui{};
+        gui.cbSize=sizeof(gui);
+        CHECK(GetGUIThreadInfo(child.info.dwThreadId,&gui));
+        CHECK(gui.hwndFocus==edit && gui.hwndActive==front);
+    };
+    checkFocus();
     Activity app;
     Settings settings;
     auto count=[](DWORD which){return GetGuiResources(GetCurrentProcess(),which);};
-    std::cout<<"Before first preview, just focused: "<<count(GR_USEROBJECTS)<<" "<<count(GR_GDIOBJECTS)<<"\n";
-    // Allow the newly focused application's input services to initialize
-    // before measuring the cost of opening any PaperPeek surfaces.
-    auto ready=GetTickCount64()+2200;
-    do {settle(); Sleep(20);} while(GetTickCount64()<ready);
-    std::cout<<"Before first preview, settled: "<<count(GR_USEROBJECTS)<<" "<<count(GR_GDIOBJECTS)<<"\n";
     // Windows can initialize process-level graphics objects on the first
     // DWM / layered-window operation. Warm up once, then measure 500 cycles.
     DWORD user{},gdi{};
@@ -235,10 +336,10 @@ void repeated() {
         bool corner=i%3==1;
         Point p=corner?Point{double(i&1?area.x+5:area.right()-5),
                             double(i&2?area.y+5:area.bottom()-5)}:Point{235,90};
-        CHECK(app.start(front.hwnd,p,settings,t));
+        CHECK(app.start(front,p,settings,t));
         CHECK(app.advance(t+36,true));
         CHECK(app.advance(t+122,true));
-        CHECK(app.source()==under.hwnd);
+        CHECK(app.source()==under);
         if(corner) {
             CHECK(app.mouse(Action::leftDown,p,t+130));
             app.mouse(Action::motion,{230,230},t+137);
@@ -249,7 +350,7 @@ void repeated() {
             CHECK(app.mouse(Action::middleDown,p,t+158));
             CHECK(app.advance(t+175,false) && app.pinned());
             CHECK(app.mouse(Action::wheel,p,t+182,-120));
-            CHECK(app.advance(t+195,false) && app.source()==bottom.hwnd);
+            CHECK(app.advance(t+195,false) && app.source()==bottom);
             if(i%4==0) CHECK(app.mouse(Action::leftDown,p,t+201));
             else app.dismiss(t+201);
         }
@@ -257,9 +358,9 @@ void repeated() {
         CHECK(app.advance(t+308,false));
         CHECK(!app.advance(t+420,false));
         CHECK(!app.active() && !FindWindowW(L"PaperPeek.Surface",nullptr));
-        CHECK(GetFocus()==edit && bounds(front.hwnd)==area);
-        CHECK(GetWindow(front.hwnd,GW_HWNDNEXT)==under.hwnd);
-        CHECK(GetWindow(under.hwnd,GW_HWNDNEXT)==bottom.hwnd);
+        checkFocus();
+        CHECK(bounds(front)==area && bounds(under)==area && bounds(bottom)==area);
+        CHECK(sibling(front)==under && sibling(under)==bottom);
         if(i%100==0) {
             settle();
             if(!i) {user=count(GR_USEROBJECTS);gdi=count(GR_GDIOBJECTS);}
@@ -268,6 +369,10 @@ void repeated() {
     }
     settle();
     CHECK(count(GR_USEROBJECTS)<=user+1 && count(GR_GDIOBJECTS)<=gdi+1);
+    CHECK(PostMessageW(front,WM_CLOSE,0,0));
+    CHECK(WaitForSingleObject(child.info.hProcess,12000)==WAIT_OBJECT_0);
+    DWORD code{};
+    CHECK(GetExitCodeProcess(child.info.hProcess,&code) && code==0);
 }
 } // namespace
 
@@ -276,7 +381,8 @@ int main(int argc,char** argv) {
     if(argc!=2) return 2;
     try {
 #define CASE(name) if(std::string_view(argv[1])==#name) { name(); return 0; }
-        CASE(live) CASE(focus) CASE(protect) CASE(conflict) CASE(lifetime) CASE(typing) CASE(repeated)
+        CASE(live) CASE(focus) CASE(protect) CASE(conflict) CASE(lifetime) CASE(typing)
+        CASE(repeated) CASE(fixture) CASE(interrupted) CASE(pinnedChild)
         throw std::runtime_error(std::string("unknown case: ")+argv[1]);
     } catch (const std::exception& e) {
         std::cerr<<e.what()<<"\n";

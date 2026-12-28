@@ -2,7 +2,9 @@
 // active desktop. Never enable this on a developer workstation.
 #include "windows/desktop.hpp"
 #include "check.hpp"
+#include <chrono>
 #include <filesystem>
+#include <iomanip>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -10,6 +12,10 @@
 namespace {
 namespace fs=std::filesystem;
 using namespace peek::win;
+using Clock=std::chrono::steady_clock;
+double elapsed(Clock::time_point start) {
+    return std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+}
 
 struct Practice {
     PROCESS_INFORMATION info{};
@@ -79,15 +85,16 @@ struct Practice {
         CHECK(gui.hwndFocus==edit);
     }
     POINT at(double x,double y) const {return {origin.x+LONG(x*scale),origin.y+LONG(y*scale)};}
-    void move(POINT p) const {
+    void move(POINT p,DWORD pause=45) const {
         focus();
         auto i=mouse(MOUSEEVENTF_MOVE|MOUSEEVENTF_ABSOLUTE);
         i.mi.dx=MulDiv(p.x,65535,GetSystemMetrics(SM_CXSCREEN)-1);
         i.mi.dy=MulDiv(p.y,65535,GetSystemMetrics(SM_CYSCREEN)-1);
-        send({i});
-        POINT result{};
-        CHECK(GetCursorPos(&result));
-        CHECK(std::abs(result.x-p.x)<=1 && std::abs(result.y-p.y)<=1);
+        send({i},pause);
+        waitFor([&]{
+            POINT result{};
+            return GetCursorPos(&result) && std::abs(result.x-p.x)<=1 && std::abs(result.y-p.y)<=1;
+        },"Cursor did not reach requested test point");
     }
     static INPUT key(WORD vk,bool up=false,wchar_t ch=0) {
         INPUT i{};
@@ -104,18 +111,18 @@ struct Practice {
         i.mi.mouseData=DWORD(data);
         return i;
     }
-    void send(std::initializer_list<INPUT> events) const {
+    void send(std::initializer_list<INPUT> events,DWORD pause=45) const {
         focus();
         std::vector<INPUT> input(events);
         CHECK(SendInput(UINT(input.size()),input.data(),sizeof(INPUT))==input.size());
-        Sleep(45);
+        if(pause) Sleep(pause);
     }
-    void hold() {
+    void hold(DWORD pause=45) {
         keysHeld=true;
-        send({key(VK_CONTROL),key(VK_MENU),key('P')});
+        send({key(VK_CONTROL),key(VK_MENU),key('P')},pause);
     }
-    void release() {
-        send({key('P',true),key(VK_MENU,true),key(VK_CONTROL,true)});
+    void release(DWORD pause=45) {
+        send({key('P',true),key(VK_MENU,true),key(VK_CONTROL,true)},pause);
         keysHeld=false;
     }
     bool color(POINT p,COLORREF expected) const {
@@ -137,6 +144,28 @@ struct Practice {
                             color(at(624,209),RGB(227,247,243));},"Preview did not close");
         focus();
     }
+    // Test-only: sample the disposable VM's practice windows, never save frames.
+    // The clock is on a white card and continuously repaints while occluded.
+    std::vector<COLORREF> clockPixels() const {
+        focus();
+        auto lo=at(580,250),hi=at(784,286);
+        const auto width=hi.x-lo.x,height=hi.y-lo.y;
+        auto dc=GetDC(nullptr);
+        auto copy=CreateCompatibleDC(dc);
+        auto bmp=CreateCompatibleBitmap(dc,width,height);
+        CHECK(dc && copy && bmp);
+        auto prev=SelectObject(copy,bmp);
+        CHECK(prev);
+        CHECK(BitBlt(copy,0,0,width,height,dc,lo.x,lo.y,SRCCOPY));
+        std::vector<COLORREF> result;
+        for(int y=0;y<height;++y)
+            for(int x=0;x<width;++x) result.push_back(GetPixel(copy,x,y));
+        SelectObject(copy,prev);
+        DeleteObject(bmp);
+        DeleteDC(copy);
+        ReleaseDC(nullptr,dc);
+        return result;
+    }
     ~Practice() {
         if(keysHeld && GetForegroundWindow()==form) {
             INPUT up[]={key('P',true),key(VK_MENU,true),key(VK_CONTROL,true)};
@@ -157,16 +186,32 @@ void interact() {
     app.start();
     auto rect=bounds(app.form);
     app.closed();
-    app.hold();
+    DEVMODEW display{};
+    display.dmSize=sizeof(display);
+    CHECK(EnumDisplaySettingsW(nullptr,ENUM_CURRENT_SETTINGS,&display));
+    const auto start=Clock::now();
+    app.hold(0);
     app.opened();
-    app.release();
+    const double first=elapsed(start);
+    Sleep(170); // begin the close measurement from a fully open view
+    auto beginClose=Clock::now();
+    app.release(0);
     app.closed();
+    auto restore=elapsed(beginClose);
     app.hold();
     app.opened();
     app.send({app.mouse(MOUSEEVENTF_MIDDLEDOWN),app.mouse(MOUSEEVENTF_MIDDLEUP)});
     app.release();
     Sleep(300);
     app.opened();
+    auto before=app.clockPixels();
+    Sleep(1200);
+    app.opened();
+    auto after=app.clockPixels();
+    CHECK(before.size()==after.size());
+    size_t different=0;
+    for(size_t i=0;i<before.size();++i) different+=before[i]!=after[i];
+    CHECK(different>5);
     const std::wstring text=L"映月路 26 号 3 楼";
     for(auto ch:text) app.send({app.key(0,false,ch),app.key(0,true,ch)});
     wchar_t value[100]{};
@@ -183,6 +228,7 @@ void interact() {
     app.send({app.mouse(MOUSEEVENTF_LEFTDOWN),app.mouse(MOUSEEVENTF_LEFTUP)});
     app.closed();
     app.release();
+    double moves[4]{};
     for(int c=0;c<4;++c) {
         std::cout<<"Testing drag from corner "<<c<<"\n";
         POINT p{LONG(c&1?rect.right()-11:rect.x+11),LONG(c&2?rect.bottom()-11:rect.y+11)};
@@ -190,14 +236,17 @@ void interact() {
         app.hold();
         app.waitFor([&]{return FindWindowW(L"PaperPeek.Surface",nullptr)!=nullptr;},"Corner failed to open");
         Sleep(125);
+        auto test=app.at(c&1?671:149,c&2?328:104);
+        CHECK(!app.color(test,RGB(242,247,249)));
         app.send({app.mouse(MOUSEEVENTF_LEFTDOWN)});
-        app.move(app.at(410,215));
-        auto test=app.at(c&1?690:130,c&2?350:85);
+        auto dragStart=Clock::now();
+        app.move(app.at(410,215),0);
         app.waitFor([&]{
             // During a drag check a patch of the message background well
             // outside the text, the clock and the rounded address panel.
             return app.color(test,RGB(242,247,249)) && WindowFromPoint(test)!=app.form;
         },"Corner did not follow drag");
+        moves[c]=elapsed(dragStart);
         app.send({app.mouse(MOUSEEVENTF_LEFTUP)});
         app.release();
         app.closed();
@@ -205,6 +254,12 @@ void interact() {
     }
     CHECK(GetWindow(app.form,GW_HWNDNEXT)==app.message);
     CHECK(GetWindow(app.message,GW_HWNDNEXT)==app.note);
+    std::cout<<std::fixed<<std::setprecision(2)
+             <<"{\"width\":"<<display.dmPelsWidth<<",\"height\":"<<display.dmPelsHeight
+             <<",\"refreshHz\":"<<display.dmDisplayFrequency<<",\"windowWidth\":"<<rect.w
+             <<",\"windowHeight\":"<<rect.h<<",\"firstPixelMs\":"<<first
+             <<",\"restoreMs\":"<<restore<<",\"dragPixelMs\":["<<moves[0]<<","<<moves[1]<<","
+             <<moves[2]<<","<<moves[3]<<"],\"clockChangedPixels\":"<<different<<"}\n";
 }
 } // namespace
 

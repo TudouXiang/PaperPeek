@@ -4,21 +4,10 @@
 #include <psapi.h>
 #include "fixtures.hpp"
 #include "windows/desktop.hpp"
+#include "windows_child.hpp"
 #include <filesystem>
 #include <fstream>
 namespace fs=std::filesystem;
-
-class Process {
-public:
-    PROCESS_INFORMATION info{};
-    ~Process() {
-        if(info.hProcess) {
-            if(WaitForSingleObject(info.hProcess,800)!=WAIT_OBJECT_0) TerminateProcess(info.hProcess,99);
-            CloseHandle(info.hProcess);
-            CloseHandle(info.hThread);
-        }
-    }
-};
 
 int main() {
     try {
@@ -32,19 +21,16 @@ int main() {
         wchar_t path[MAX_PATH]{};
         GetModuleFileNameW(nullptr,path,MAX_PATH);
         auto exe=fs::path(path).parent_path()/"PaperPeek.exe";
-        STARTUPINFOW startup{};
-        startup.cb=sizeof(startup);
-        startup.lpDesktop=deskName.data();
-        Process app;
+        DesktopChild app;
         auto args=L"\""+exe.wstring()+L"\" --demo";
-        CHECK(CreateProcessW(exe.c_str(),args.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,
-                             &startup,&app.info));
-        WaitForInputIdle(app.info.hProcess,6000);
+        app.start(exe.c_str(),args,deskName);
         HWND control=nullptr,demo=nullptr;
-        for(int i=0;i<120;++i) {
+        const auto deadline=GetTickCount64()+30000;
+        while(GetTickCount64()<deadline) {
+            CHECK(WaitForSingleObject(app.info.hProcess,0)==WAIT_TIMEOUT);
             control=FindWindowW(L"PaperPeek.Control",nullptr);
             demo=FindWindowW(L"PaperPeek.Practice",L"PaperPeek · 地址录入");
-            if(control && demo && IsWindowVisible(demo)) break;
+            if(control && demo && IsWindowVisible(demo) && GetDlgItem(demo,110)) break;
             Sleep(40);
         }
         CHECK(control && demo && IsWindowVisible(demo));

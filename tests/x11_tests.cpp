@@ -206,6 +206,31 @@ void exercise(char* binary) {
     CHECK(pixel()==red);
     combo(false,XK_k);
     CHECK(app.shutdown());
+    std::ofstream(app.config())<<"hotkey=Ctrl+Alt+P\n";
+    app.start(binary);
+    combo(true);
+    CHECK(until([]{return pixel()==gold;}));
+    click(2);
+    combo(false);
+    std::this_thread::sleep_for(300ms);
+    CHECK(pixel()==gold);
+    checkFocus();
+    CHECK(app.child>0 && kill(app.child,SIGKILL)==0);
+    int status{};
+    CHECK(waitpid(app.child,&status,0)==app.child);
+    app.child=-1;
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status)==SIGKILL);
+    CHECK(until([]{return pixel()==red;}));
+    checkFocus();
+    key(XK_b,true);key(XK_b,false);
+    CHECK(until([&]{
+        while(XCheckWindowEvent(d,field,KeyPressMask,&e)) {
+            if(e.xkey.keycode==XKeysymToKeycode(d,XK_b)) return true;
+        }
+        return false;
+    }));
+    app.start(binary);
+    CHECK(app.shutdown());
 }
 } // namespace
 int main(int argc,char** argv) {

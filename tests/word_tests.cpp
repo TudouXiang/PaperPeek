@@ -2,6 +2,7 @@
 // from an existing instance is read. Never switch to the test desktop or
 // inject global input. Only the new blank document is eligible for editing.
 #include "windows/desktop.hpp"
+#include "windows_child.hpp"
 #include "check.hpp"
 #include <ole2.h>
 #include <oleacc.h>
@@ -44,7 +45,8 @@ struct Value {
     }
 };
 struct Word {
-    PROCESS_INFORMATION info{};
+    DesktopChild child;
+    PROCESS_INFORMATION& info=child.info;
     HWND root{},pane{};
     Value window,app;
     bool safeToClose=false;
@@ -55,11 +57,10 @@ struct Word {
             L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\WINWORD.EXE",
             nullptr,RRF_RT_REG_SZ,nullptr,path,&bytes)==ERROR_SUCCESS);
         std::wstring args=L"\""+std::wstring(path)+L"\" /a /w";
-        STARTUPINFOW startup{};
-        startup.cb=sizeof(startup);
-        startup.lpDesktop=desktop.data();
-        CHECK(CreateProcessW(path,args.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&startup,&info));
-        for(int i=0;i<200;++i) {
+        child.start(path,args,desktop);
+        // Wait for the document model, not just a visible startup window.
+        const auto start=GetTickCount64();
+        while(GetTickCount64()-start<45000) {
             Sleep(100);
             if(WaitForSingleObject(info.hProcess,0)==WAIT_OBJECT_0) break;
             for(HWND w=nullptr;(w=FindWindowExW(nullptr,w,L"OpusApp",nullptr));) {
@@ -91,6 +92,7 @@ struct Word {
                 CHECK(doc.call(L"Path").text().empty());
                 CHECK(doc.call(L"Content").call(L"Text").text()==L"\r");
                 safeToClose=true;
+                std::cout<<"Blank Word document ready in "<<GetTickCount64()-start<<" ms\n";
                 return;
             }
         }
@@ -124,15 +126,14 @@ struct Word {
         }
         app={};window={};
         if(WaitForSingleObject(info.hProcess,12000)==WAIT_TIMEOUT)
-            std::cerr<<"Word has not closed on the private desktop, test PID "<<info.dwProcessId<<"\n";
-        CloseHandle(info.hProcess);
-        CloseHandle(info.hThread);
+            std::cerr<<"Closing isolated Word process via the test job\n";
     }
 };
 
 void exercise(std::wstring& desktop) {
-    auto source=CreateWindowExW(0,L"STATIC",L"映月路 26 号 3 楼",WS_POPUP|WS_VISIBLE|SS_CENTER,
-                                 0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN),
+    auto source=CreateWindowExW(0,L"STATIC",L"",WS_POPUP|WS_VISIBLE,
+                                 GetSystemMetrics(SM_XVIRTUALSCREEN),GetSystemMetrics(SM_YVIRTUALSCREEN),
+                                 GetSystemMetrics(SM_CXVIRTUALSCREEN),GetSystemMetrics(SM_CYVIRTUALSCREEN),
                                  nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     CHECK(source);
     Word word;
@@ -146,16 +147,39 @@ void exercise(std::wstring& desktop) {
     word.window.call(L"Selection").call(L"Collapse",{1},DISPATCH_METHOD);
     Sleep(250);
     word.checkFocus(__LINE__);
+    const std::wstring prefix=L"地址 ",address=L"映月路 26 号 3 楼";
+    for(auto c:prefix) CHECK(PostMessageW(word.pane,WM_CHAR,c,1));
+    for(int i=0;i<50 && !cell.call(L"Range").call(L"Text").text().starts_with(prefix);++i) Sleep(40);
+    CHECK(cell.call(L"Range").call(L"Text").text().starts_with(prefix));
+    auto insertion=[&]{return word.window.call(L"Selection").call(L"Start").number();};
+    const auto before=insertion();
     auto rect=peek::win::bounds(word.root);
     auto beneath=GetWindow(word.root,GW_HWNDNEXT);
-    peek::Point p{rect.x+rect.w*0.64,rect.y+rect.h*0.3};
+    // Put a real label below the pointer and verify it is inside the unshaded
+    // part of the reveal, even if Word opened on a secondary display.
+    POINT at{rect.x+rect.w/2,rect.y+rect.h/4};
+    const peek::Point p{double(at.x),double(at.y)};
+    CHECK(ScreenToClient(source,&at));
+    auto label=CreateWindowExW(0,L"STATIC",address.c_str(),WS_CHILD|WS_VISIBLE|SS_CENTER|SS_CENTERIMAGE,
+                                at.x-110,at.y-15,220,30,source,nullptr,GetModuleHandleW(nullptr),nullptr);
+    CHECK(label);
+    UpdateWindow(source);
+    UpdateWindow(label);
+    RECT labelRect{};
+    CHECK(GetWindowRect(label,&labelRect));
+    const auto reveal=peek::quick(rect,p,GetDpiForWindow(word.root)/96.);
+    for(auto x:{labelRect.left,labelRect.right-1}) for(auto y:{labelRect.top,labelRect.bottom-1}) {
+        peek::Point corner{double(x),double(y)};
+        CHECK(peek::win::bounds(source).contains(corner));
+        CHECK(reveal.revealed(corner) && (reveal.ink(corner)>>24)<32);
+    }
     peek::win::Activity activity;
     CHECK(activity.start(word.root,p,peek::Settings{},0));
     CHECK(activity.advance(130,true) && activity.source()==source);
     CHECK(activity.mouse(peek::Action::middleDown,p,140));
     CHECK(activity.advance(155,false) && activity.pinned());
     word.checkFocus(__LINE__);
-    std::wstring address=L"映月路 26 号 3 楼";
+    CHECK(insertion()==before);
     CHECK(word.window.call(L"Selection").call(L"Tables").call(L"Count").number()==1);
     size_t typed=0;
     for(wchar_t ch:address) {
@@ -168,9 +192,9 @@ void exercise(std::wstring& desktop) {
         for(int i=0;i<24;++i) {
             Sleep(30);
             result=cell.call(L"Range").call(L"Text").text();
-            if(result.starts_with(address.substr(0,typed))) break;
+            if(result.starts_with(prefix+address.substr(0,typed))) break;
         }
-        if(!result.starts_with(address.substr(0,typed))) {
+        if(!result.starts_with(prefix+address.substr(0,typed))) {
             std::cerr<<"Word character "<<typed<<" not delivered, cell length "<<result.size()<<"\n";
             CHECK(false);
         }
@@ -178,12 +202,15 @@ void exercise(std::wstring& desktop) {
     Sleep(100);
     CHECK(activity.advance(700,false));
     word.checkFocus(__LINE__);
-    CHECK(cell.call(L"Range").call(L"Text").text().starts_with(address));
+    CHECK(cell.call(L"Range").call(L"Text").text().starts_with(prefix+address));
+    const auto after=insertion();
+    CHECK(after==before+long(address.size()));
     activity.dismiss(710);
     CHECK(!activity.advance(940,false));
     CHECK(peek::win::bounds(word.root)==rect);
     CHECK(GetWindow(word.root,GW_HWNDNEXT)==beneath);
     word.checkFocus(__LINE__);
+    CHECK(insertion()==after);
     DestroyWindow(source);
 }
 } // namespace
