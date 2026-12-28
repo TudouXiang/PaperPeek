@@ -5,8 +5,7 @@
 <p align="center">掀开当前窗口的一角，看一眼下面的内容，继续在原处打字。</p>
 
 [![Desktop builds](https://github.com/TudouXiang/PaperPeek/actions/workflows/desktop.yml/badge.svg)](https://github.com/TudouXiang/PaperPeek/actions/workflows/desktop.yml)
-[![Preview 3](https://img.shields.io/badge/PaperPeek-preview%203-006f64)](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.3)
-[![X11 Preview 5](https://img.shields.io/badge/X11-preview%205-255b72)](https://github.com/TudouXiang/PaperPeek/releases/tag/x11-v0.1.0-preview.5)
+[![Preview 6](https://img.shields.io/badge/PaperPeek-preview%206-006f64)](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.6)
 
 **开发预览版** · Windows 11、Linux X11、GNOME 48 Wayland、macOS 14+。Windows 版内置练习，可先试着边看消息边填写地址。其他平台请先使用无敏感信息的窗口。
 
@@ -18,14 +17,14 @@
 
 | 平台 | 安装和运行 |
 | --- | --- |
-| [Windows 11 x64 便携包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.3/PaperPeek-windows-x64.zip) | 先从托盘退出旧版。解压，打开 `PaperPeek.exe`，点击「打开练习」。程序未签名。 |
-| [Linux X11 x64 压缩包](https://github.com/TudouXiang/PaperPeek/releases/download/x11-v0.1.0-preview.5/PaperPeek-linux-x11-x64.tar.gz) | 退出旧版，解压后运行 `./PaperPeek/bin/paperpeek`。基于 Ubuntu 24.04 构建，较老系统建议从源码编译。 |
-| [Linux GNOME 48 Wayland 扩展](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.3/PaperPeek-gnome-48-wayland.zip) | 仅适用于 GNOME Shell 48。保留 ZIP，按下方说明安装。该扩展在桌面合成器内运行。 |
-| [macOS 14+ 通用包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.3/PaperPeek-macos-universal.zip) | 适用于 Apple 芯片和 Intel。将 `PaperPeek.app` 放入「应用程序」。仅有临时签名，未经 Apple 公证，系统可能阻止打开。 |
+| [Windows 11 x64 便携包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.6/PaperPeek-windows-x64.zip) | 先从托盘退出旧版。解压，打开 `PaperPeek.exe`，点击「打开练习」。程序未签名。[Windows 使用指南](docs/windows.md) |
+| [Linux X11 x64 压缩包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.6/PaperPeek-linux-x11-x64.tar.gz) | 退出旧版，解压后运行 `./PaperPeek/bin/paperpeek`。基于 Ubuntu 24.04 构建，较老系统建议从源码编译。 |
+| [Linux GNOME 48 Wayland 扩展](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.6/PaperPeek-gnome-48-wayland.zip) | 仅适用于 GNOME Shell 48。保留 ZIP，按下方说明安装。该扩展在桌面合成器内运行。 |
+| [macOS 14+ 通用包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.6/PaperPeek-macos-universal.zip) | 适用于 Apple 芯片和 Intel。将 `PaperPeek.app` 放入「应用程序」。仅有临时签名，未经 Apple 公证，系统可能阻止打开。[macOS 使用指南](docs/macos.md) |
 
-**建议 X11 用户升级到预览版 5**。这个版本修复了长按收起或按住中键移出预览时，原应用可能收到一次鼠标松开事件的问题。详见[鼠标按键与跨屏测试](docs/acceptance.md#x11-鼠标按键与跨屏)。
+**建议旧版用户升级到预览版 6**。长按鼠标收起预览时，部分旧版可能把松开事件传给原应用。这个版本包含 Windows、GNOME 48、macOS 的修复，以及 X11 预览版 5 的修复。详见[鼠标按键测试](docs/acceptance.md#预览版-6-鼠标按键)。
 
-**校验下载包**　Windows、GNOME 48 和 macOS 使用[跨平台预览版 3](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.3)的 [SHA256SUMS.txt](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.3/SHA256SUMS.txt)。X11 使用 [X11 预览版 5](https://github.com/TudouXiang/PaperPeek/releases/tag/x11-v0.1.0-preview.5) 的 [SHA256SUMS.txt](https://github.com/TudouXiang/PaperPeek/releases/download/x11-v0.1.0-preview.5/SHA256SUMS.txt)。校验文件同名，请按版本分开保存。预览版 3 包内说明仍含旧下载链接，请以本页为准。
+四个包共用[预览版 6](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.6)的 [SHA256SUMS.txt](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.6/SHA256SUMS.txt)。将下载文件的 SHA-256 与对应文件名所在行比对。
 
 查看[测试范围、实测数据和复验方法](docs/acceptance.md)，包括 [Word 输入](docs/acceptance.md#word-输入)与 [X11 连续操作](docs/acceptance.md#x11-连续操作)。
 
@@ -54,6 +53,8 @@
 **触控板**　从预览版 3 起，按住快捷键后，在已经露出的区域双指向左或向右横滑一次即可固定。松开快捷键，双指纵向滚动逐层查看。要收起，可以按 Esc，也可以在横向滚动完全停止约半秒后再横滑一次。横向滚轮也可用。预览版 1 和 2 请使用中键固定。
 
 此功能使用系统发送给应用的横向滚动事件。如果设备驱动将手势转换为浏览器前进、后退或其他系统操作，PaperPeek 可能收不到事件。先用练习窗口验证当前设备的行为。
+
+长按收起时先松开鼠标再进行下一次操作。Windows、macOS 和 GNOME 为防止鼠标断开后一直等待，会在收起约 10 秒后强制清理。超长按压时原应用仍可能收到松开事件。
 
 ## 平台与设置
 
