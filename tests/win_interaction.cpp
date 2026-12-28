@@ -244,7 +244,7 @@ void interact() {
     app.closed();
     app.release();
     constexpr int samples=12;
-    double moves[samples]{};
+    double moves[samples]{},regions[samples]{};
     for(int i=0;i<samples;++i) {
         const int c=i%4;
         std::cout<<"Testing drag from corner "<<c<<"\n";
@@ -255,13 +255,16 @@ void interact() {
         Sleep(125);
         auto test=app.at(c&1?671:149,c&2?328:104);
         CHECK(!app.color(test,RGB(242,247,249)));
+        CHECK(WindowFromPoint(test)==app.form);
         app.send({app.mouse(MOUSEEVENTF_LEFTDOWN)});
         auto dragStart=Clock::now();
         app.move(app.at(410,215),0);
+        app.waitFor([&]{return WindowFromPoint(test)!=app.form;},"Overlay did not reach the test point");
+        regions[i]=elapsed(dragStart);
         app.waitFor([&]{
             // During a drag check a patch of the message background well
             // outside the text, the clock and the rounded address panel.
-            return app.color(test,RGB(242,247,249)) && WindowFromPoint(test)!=app.form;
+            return app.color(test,RGB(242,247,249));
         },"Corner did not follow drag");
         moves[i]=elapsed(dragStart);
         app.send({app.mouse(MOUSEEVENTF_LEFTUP)});
@@ -277,6 +280,8 @@ void interact() {
              <<",\"windowHeight\":"<<rect.h<<",\"firstPixelMs\":"<<first
              <<",\"restoreMs\":"<<restore<<",\"dragPixelMs\":[";
     for(int i=0;i<samples;++i) std::cout<<(i?",":"")<<moves[i];
+    std::cout<<"],\"dragRegionMs\":[";
+    for(int i=0;i<samples;++i) std::cout<<(i?",":"")<<regions[i];
     std::cout<<"],\"clockChangedPixels\":"<<different<<"}\n";
 }
 } // namespace

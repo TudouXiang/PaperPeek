@@ -63,6 +63,7 @@ public:
     }
     ~Application() {
         end(true);
+        if(tick_) CloseHandle(tick_);
         Shell_NotifyIconW(NIM_DELETE,&tray_);
         instance_=nullptr;
     }
@@ -82,7 +83,20 @@ public:
         else if(command==L"--settings" || !reason.empty() || (first && command!=L"--background"))
             panels_.settings(cfg_,reason);
         MSG msg{};
-        while(GetMessageW(&msg,nullptr,0,0)>0) {
+        for(;;) {
+            if(ticking_) {
+                // Dispatch pending input even when painting took a whole frame.
+                if(!PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
+                    // A sent window message may have closed the preview.
+                    if(!ticking_) continue;
+                    const DWORD state=MsgWaitForMultipleObjectsEx(1,&tick_,INFINITE,QS_ALLINPUT,
+                                                                  MWMO_INPUTAVAILABLE);
+                    if(state==WAIT_OBJECT_0) frame();
+                    else if(state==WAIT_FAILED) end(true);
+                    continue;
+                }
+                if(msg.message==WM_QUIT) break;
+            } else if(GetMessageW(&msg,nullptr,0,0)<=0) break;
             if(panels_.route(msg)) continue;
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -107,6 +121,17 @@ private:
     unsigned consumed_{};
     bool escRegistered_{};
     bool frameQueued_{};
+    HANDLE tick_{};
+    bool ticking_{};
+
+    bool startTimer() {
+        if(!tick_) tick_=CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                                TIMER_MODIFY_STATE|SYNCHRONIZE);
+        LARGE_INTEGER due{};
+        due.QuadPart=-80000; // first tick in 8 ms, only while peeking
+        ticking_=tick_ && SetWaitableTimer(tick_,&due,8,nullptr,nullptr,FALSE);
+        return ticking_ || SetTimer(window_,pulse,10,nullptr);
+    }
 
     // Coalesce mouse packets on the UI queue. Rendering inside WH_MOUSE_LL
     // would delay delivery of unrelated input to other processes.
@@ -163,8 +188,8 @@ private:
         if(!activity_.start(fg,{double(pos.x),double(pos.y)},cfg_,now())) return;
         if(!mouse_) mouse_=SetWindowsHookExW(WH_MOUSE_LL,mouseProc,GetModuleHandleW(nullptr),0);
         escRegistered_=RegisterHotKey(window_,cancelId,MOD_NOREPEAT,VK_ESCAPE)!=FALSE;
-        if(!mouse_ || !escRegistered_ || !SetTimer(window_,pulse,10,nullptr)) { end(true); return; }
-        activity_.advance(now()+2.,true);
+        if(!mouse_ || !escRegistered_ || !startTimer()) { end(true); return; }
+        if(!activity_.advance(now()+2.,true)) end(true);
     }
     void end(bool force) {
         activity_.stop();
@@ -176,6 +201,8 @@ private:
         if(!consumed_) {
             if(mouse_) UnhookWindowsHookEx(mouse_);
             mouse_=nullptr;
+            if(ticking_) CancelWaitableTimer(tick_);
+            ticking_=false;
             KillTimer(window_,pulse);
         }
     }
