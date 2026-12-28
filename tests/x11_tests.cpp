@@ -19,7 +19,8 @@ namespace fs=std::filesystem;
 Display* d;
 Window root,base,middle,top,field;
 constexpr unsigned red=0xd14437, blue=0x2470d1, green=0x1faf65, gold=0xfcbe0a;
-constexpr int x=260,y=170,width=750,height=540,px=x+390,py=y+72;
+constexpr int width=750,height=540;
+int x=260,y=170,px=x+390,py=y+72;
 template<class Pred> bool until(Pred pred,int attempts=200) {
     for(int i=0;i<attempts;++i) {
         XSync(d,False);
@@ -61,6 +62,19 @@ void button(int b,bool on) {
     XSync(d,False);
 }
 void click(int b) {button(b,true);button(b,false);}
+void checkNoButtons(const char* step) {
+    XEvent event{};
+    XSync(d,False);
+    bool leaked=false;
+    while(XCheckMaskEvent(d,ButtonPressMask|ButtonReleaseMask,&event)) {
+        const auto& b=event.xbutton;
+        std::cerr<<step<<": button "<<b.button<<((b.type==ButtonPress)?" down":" up")
+                 <<" on "<<(b.window==top?"front":b.window==middle?"middle":"back")
+                 <<" at "<<b.x_root<<","<<b.y_root<<", state="<<b.state<<"\n";
+        leaked=true;
+    }
+    CHECK(!leaked);
+}
 void checkFocus() {
     Window focus;
     int revert;
@@ -207,7 +221,7 @@ void repeat(Fixture& app) {
              <<" rssKiB="<<residentKiB(app.child)<<std::endl;
     CHECK(app.shutdown());
 }
-void exercise(char* binary,bool stress) {
+void exercise(char* binary,bool stress,int dpi) {
     Fixture app;
     base=sample(green,"Back");
     middle=sample(blue,"Message");
@@ -222,6 +236,20 @@ void exercise(char* binary,bool stress) {
     if(stress) {repeat(app);return;}
     combo(true);
     CHECK(until([]{return pixel()==blue;}));
+    if(dpi) {
+        // The two seams pass through the pointer in the spanning cases.
+        // Require live content on both sides and verify the DPI-dependent
+        // offset of the crease on the uncomposited Xvfb display.
+        std::this_thread::sleep_for(220ms);
+        for(int dx:{-14,14}) for(int dy:{-14,14}) CHECK(pixel(px+dx,py+dy)==blue);
+        const int offset=dpi==96 ? 59 : dpi==120 ? 74 : 88;
+        // Shadow darkens the blue source before the opaque grey paper.
+        const auto before=pixel(px,py+offset-2),after=pixel(px,py+offset+2);
+        std::cout<<"DPI="<<dpi<<" offset="<<offset<<" shaded source="<<std::hex<<before
+                 <<" paper="<<after<<std::dec<<std::endl;
+        CHECK((before&255)>((before>>16)&255)+50);
+        CHECK((after>>16)>=130 && (after&255)>=130);
+    }
     CHECK(pixel(x+40,y+505)==red);
     checkFocus();
     XSetWindowBackground(d,middle,gold);
@@ -232,6 +260,7 @@ void exercise(char* binary,bool stress) {
     combo(false);
     std::this_thread::sleep_for(280ms);
     CHECK(pixel()==gold);
+    checkNoButtons("pin");
     checkFocus();
     key(XK_a,true);key(XK_a,false);
     XEvent e{};
@@ -243,8 +272,10 @@ void exercise(char* binary,bool stress) {
     }));
     click(5);
     CHECK(until([]{return pixel()==green;}));
+    checkNoButtons("deeper");
     click(4);
     CHECK(until([]{return pixel()==gold;}));
+    checkNoButtons("back");
     key(XK_Escape,true);key(XK_Escape,false);
     CHECK(until([]{return pixel()==red;}));
     std::this_thread::sleep_for(260ms);
@@ -254,7 +285,67 @@ void exercise(char* binary,bool stress) {
     click(1);combo(false);
     CHECK(until([]{return pixel()==red;}));
     std::this_thread::sleep_for(250ms);
-    CHECK(!XCheckMaskEvent(d,ButtonPressMask|ButtonReleaseMask,&e));
+    checkNoButtons("dismiss");
+    // Hold a button across a change in input routing. No target should
+    // receive either half of the pair, even a release after close.
+    combo(true);
+    CHECK(until([]{return pixel()==gold;}));
+    button(2,true);
+    combo(false);
+    std::this_thread::sleep_for(300ms);
+    CHECK(pixel()==gold);
+    point(x+40,y+505);
+    button(2,false);
+    checkNoButtons("middle release outside after pin");
+    point(px,py);
+    button(5,true);
+    CHECK(until([]{return pixel()==green;}));
+    point(x+40,y+505);
+    button(5,false);
+    checkNoButtons("wheel release after replacing the surface");
+    point(px,py);
+    click(4);
+    CHECK(until([]{return pixel()==gold;}));
+    checkNoButtons("wheel back");
+    button(1,true);
+    std::this_thread::sleep_for(400ms);
+    CHECK(pixel()==red);
+    checkNoButtons("long click pressed");
+    button(1,false);
+    checkNoButtons("long click released");
+    checkFocus();
+    // The pointer is returned to ordinary applications after the release.
+    auto canGrab=[] {
+        if(XGrabPointer(d,root,False,ButtonPressMask,GrabModeAsync,GrabModeAsync,
+                        None,None,CurrentTime)!=GrabSuccess) return false;
+        XUngrabPointer(d,CurrentTime);
+        XSync(d,False);
+        return true;
+    };
+    CHECK(until(canGrab));
+    // An ordinary click after the intercepted one must work normally.
+    click(1);
+    CHECK(until([&]{return XCheckWindowEvent(d,top,ButtonPressMask,&e) && e.xbutton.button==1;}));
+    CHECK(until([&]{return XCheckWindowEvent(d,top,ButtonReleaseMask,&e) && e.xbutton.button==1;}));
+    checkNoButtons("ordinary click delivered exactly once");
+    for(int b:{1,3}) {
+        point(x+10,y+10);
+        combo(true);
+        CHECK(until([]{return pixel(x+10,y+10)==gold;}));
+        button(b,true);
+        if(b==1) {
+            point(x+width/2,y+height/2);
+            CHECK(until([]{return pixel(x+168,y+75)==gold;}));
+        }
+        combo(false);
+        std::this_thread::sleep_for(400ms);
+        CHECK(pixel(x+10,y+10)==red);
+        button(b,false);
+        checkNoButtons("button release after shortcut release");
+        CHECK(until(canGrab));
+        checkFocus();
+    }
+    point(px,py);
     // Common touchpad drivers report horizontal scrolling on buttons 6/7.
     combo(true);
     CHECK(until([]{return pixel()==gold;}));
@@ -353,13 +444,30 @@ void exercise(char* binary,bool stress) {
 } // namespace
 int main(int argc,char** argv) {
     const bool stress=argc==3 && std::string(argv[2])=="--repeat";
-    if((argc!=2 && !stress) || !getenv("PAPERPEEK_TEST_DISPLAY") ||
+    const bool layout=argc==5 && std::string(argv[2])=="--layout";
+    if((argc!=2 && !stress && !layout) || !getenv("PAPERPEEK_TEST_DISPLAY") ||
        std::string(getenv("PAPERPEEK_TEST_DISPLAY"))!="isolated") return 2;
     d=XOpenDisplay(nullptr);
     if(!d) return 3;
     root=DefaultRootWindow(d);
     int result=0;
-    try {exercise(argv[1],stress);}
+    try {
+        int dpi=0;
+        if(layout) {
+            const std::string position=argv[3];
+            if(position=="right") x+=1920;
+            else if(position=="across") x=1920-390;
+            else if(position=="stacked") y=1080-72;
+            else CHECK(position=="left");
+            px=x+390;py=y+72;
+            CHECK(DisplayWidth(d,0)>=x+width && DisplayHeight(d,0)>=y+height);
+            dpi=std::stoi(argv[4]);
+            CHECK(dpi==96 || dpi==120 || dpi==144);
+            const char* actual=XGetDefault(d,"Xft","dpi");
+            CHECK(actual && std::stoi(actual)==dpi);
+        }
+        exercise(argv[1],stress,dpi);
+    }
     catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; result=1; }
     XCloseDisplay(d);
     return result;

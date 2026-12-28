@@ -153,6 +153,7 @@ public:
             }
             double t=now();
             if(view_.window() && (dirty_ || t>=due_)) frame(t);
+            if(buttons_ && t>=buttonCheckAt_) checkButtons(t);
             if(lastError) {
                 if(view_.window()) finish();
                 sync(d_);
@@ -161,6 +162,7 @@ public:
             if(XPending(d_)) continue;
             pollfd fds[]={{ConnectionNumber(d_),POLLIN,0},{watch_,POLLIN,0},{signals_,POLLIN,0}};
             int timeout=view_.window()?std::max(0,int(std::ceil(due_-now()))):-1;
+            if(buttons_ && (timeout<0 || timeout>100)) timeout=100;
             if(poll(fds,3,timeout)>0) {
                 if(fds[2].revents&POLLIN) return 0;
                 if(fds[1].revents&POLLIN) reload();
@@ -181,6 +183,8 @@ private:
     fs::path config_=configFile();
     int watch_=-1,signals_=-1;
     bool pointerGrab_{},escGrab_{},dirty_{};
+    unsigned buttons_{};
+    double buttonCheckAt_{};
     double due_{},checkAt_{};
     std::vector<Surface> stack_;
     Rect area_{};
@@ -272,6 +276,7 @@ private:
         return false;
     }
     void start(Point p) {
+        if(buttons_) return;
         if(session_.active()) {
             if(session_.pinned()) session_.dismiss(now());
             return;
@@ -300,9 +305,7 @@ private:
         source_=stack_.front().id;
         if(!view_.open(front_,source_)) {finish();return;}
         if(!(escGrab_=keys_.get(esc_))) {finish();return;}
-        pointerGrab_=XGrabPointer(d_,root_,False,ButtonPressMask|ButtonReleaseMask|PointerMotionMask,
-                                   GrabModeAsync,GrabModeAsync,None,None,CurrentTime)==GrabSuccess;
-        if(!pointerGrab_) {finish();return;}
+        if(!grabPointer()) {finish();return;}
         double scale=1.;
         if(auto s=XGetDefault(d_,"Xft","dpi")) {
             double dpi=std::strtod(s,nullptr);
@@ -312,9 +315,31 @@ private:
         dirty_=true;
         due_=checkAt_=0;
     }
+    // An implicit grab on the shaped surface disappears if a layer changes
+    // or the close animation ends. Own the pair on the persistent root
+    // until all intercepted presses have received their releases.
+    bool grabPointer() {
+        if(!pointerGrab_)
+            pointerGrab_=XGrabPointer(d_,root_,False,ButtonPressMask|ButtonReleaseMask|PointerMotionMask,
+                                       GrabModeAsync,GrabModeAsync,None,None,CurrentTime)==GrabSuccess;
+        return pointerGrab_;
+    }
     void releasePointer() {
+        if(buttons_) return;
         if(pointerGrab_) XUngrabPointer(d_,CurrentTime);
         pointerGrab_=false;
+    }
+    void checkButtons(double t) {
+        // Recover if an input device disappears. Core X11 reports state for
+        // the first five buttons. Buttons 6/7 are discrete horizontal ticks.
+        Window root{},child{};
+        int x{},y{},localX{},localY{};
+        unsigned state{};
+        XQueryPointer(d_,root_,&root,&child,&x,&y,&localX,&localY,&state);
+        static constexpr unsigned tracked=Button1Mask|Button2Mask|Button3Mask|Button4Mask|Button5Mask;
+        buttons_&=(state&tracked)/Button1Mask;
+        buttonCheckAt_=t+100.;
+        if(!session_.held()) releasePointer();
     }
     void finish() {
         releasePointer();
@@ -344,6 +369,20 @@ private:
         due_=t+1000./60.;
     }
     void event(const XEvent& e) {
+        if(e.type==ButtonPress || e.type==ButtonRelease) {
+            unsigned b=e.xbutton.button;
+            if(b>=1 && b<=7) {
+                const unsigned bit=1u<<(b-1);
+                if(e.type==ButtonPress && (session_.active() || buttons_)) {
+                    if(!grabPointer()) {finish();return;}
+                    buttons_|=bit;
+                    buttonCheckAt_=now()+100.;
+                } else if(e.type==ButtonRelease) {
+                    buttons_&=~bit;
+                    if(!session_.held()) releasePointer();
+                }
+            }
+        }
         if(e.type==KeyPress) {
             if(int(e.xkey.keycode)==trigger_.code)
                 start({double(e.xkey.x_root),double(e.xkey.y_root)});

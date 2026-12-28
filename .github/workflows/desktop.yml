@@ -34,7 +34,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxcomposite-dev libxrender-dev libxext-dev libxtst-dev xvfb xauth
+          sudo apt-get install -y libx11-dev libxcomposite-dev libxrender-dev libxext-dev libxtst-dev xvfb xauth x11-xserver-utils
       - name: Configure
         shell: bash
         run: |
@@ -116,6 +116,9 @@ jobs:
             Windows)
               7z a -tzip "PaperPeek-${{ matrix.platform }}.zip" PaperPeek ;;
           esac
+      - name: Verify X11 pointer handling on virtual monitor layouts
+        if: runner.os == 'Linux' && github.event_name == 'push' && contains(github.event.head_commit.message, '[test-layouts]')
+        run: bash tests/x11_layouts.sh ./build/x11_tests ./dist/PaperPeek/bin/paperpeek
       - name: Test packaged X11 build with offline applications
         if: runner.os == 'Linux' && github.event_name == 'push' && contains(github.event.head_commit.message, '[test-apps]')
         run: |
