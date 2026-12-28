@@ -179,13 +179,24 @@ private:
             return;
         }
         if(GetForegroundWindow()!=activity_.front()) {end(true);return;}
+        if(activity_.dragging()) {
+            POINT cursor{};
+            if(!GetCursorPos(&cursor)) {end(true);return;}
+            if(cursor.x!=lastDrag_.x || cursor.y!=lastDrag_.y) {
+                lastDrag_=cursor;
+                activity_.mouse(Action::motion,{double(cursor.x),double(cursor.y)},now());
+            }
+        }
         if(down(VK_ESCAPE)) activity_.dismiss(now());
         if(!activity_.advance(now(),held(cfg_.chord))) end(false);
     }
     bool mouse(UINT message,const MSLLHOOKSTRUCT& e) {
         const Point p{double(e.pt.x),double(e.pt.y)};
         if(message==WM_MOUSEMOVE) {
-            if(activity_.dragging()) activity_.mouse(Action::motion,p,now());
+            if(activity_.dragging()) {
+                lastDrag_=e.pt;
+                activity_.mouse(Action::motion,p,now());
+            }
             return false;
         }
         if(message==WM_MOUSEWHEEL) return activity_.mouse(Action::wheel,p,now(),short(HIWORD(e.mouseData)));
@@ -200,9 +211,11 @@ private:
         Action action=message==WM_LBUTTONDOWN?Action::leftDown:
                       message==WM_RBUTTONDOWN?Action::rightDown:Action::middleDown;
         if(!activity_.mouse(action,p,now())) return false;
+        if(action==Action::leftDown) lastDrag_=e.pt;
         consumed_|=message==WM_LBUTTONDOWN?1u:message==WM_RBUTTONDOWN?2u:4u;
         return true;
     }
+    POINT lastDrag_{};
     static LRESULT CALLBACK mouseProc(int code,WPARAM wp,LPARAM lp) {
         if(code==HC_ACTION && instance_ && instance_->mouse(UINT(wp),*reinterpret_cast<MSLLHOOKSTRUCT*>(lp)))
             return 1;

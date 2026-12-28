@@ -57,7 +57,12 @@ struct Practice {
         CHECK(owner==info.dwProcessId);
         edit=GetDlgItem(form,110);
         CHECK(edit);
-        waitFor([&]{return GetForegroundWindow()==form;},"Practice window not in foreground");
+        waitFor([&]{
+            GUITHREADINFO gui{};
+            gui.cbSize=sizeof(gui);
+            return GetForegroundWindow()==form &&
+                GetGUIThreadInfo(GetWindowThreadProcessId(form,nullptr),&gui) && gui.hwndFocus==edit;
+        },"Practice form did not finish focusing its address field");
         focus();
         RECT area{};
         CHECK(GetClientRect(form,&area) && ClientToScreen(form,&origin));
@@ -188,7 +193,11 @@ void interact() {
         app.send({app.mouse(MOUSEEVENTF_LEFTDOWN)});
         app.move(app.at(410,215));
         auto test=app.at(c&1?690:130,c&2?350:85);
-        app.waitFor([&]{return app.color(test,RGB(242,247,249));},"Corner did not follow drag");
+        app.waitFor([&]{
+            // During a drag check a patch of the message background well
+            // outside the text, the clock and the rounded address panel.
+            return app.color(test,RGB(242,247,249)) && WindowFromPoint(test)!=app.form;
+        },"Corner did not follow drag");
         app.send({app.mouse(MOUSEEVENTF_LEFTUP)});
         app.release();
         app.closed();
