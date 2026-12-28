@@ -104,6 +104,13 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME x11.desktop COMMAND ${XVFB_RUN} -a -s "-screen 0 1920x1080x24 -nolisten tcp"
              $<TARGET_FILE:x11_tests> ${CMAKE_CURRENT_BINARY_DIR}/paperpeek)
     set_tests_properties(x11.desktop PROPERTIES TIMEOUT 60 ENVIRONMENT "PAPERPEEK_TEST_DISPLAY=isolated")
+    option(PAPERPEEK_TEST_X11_REPEAT "Run 500 X11 preview cycles and an idle sample in Xvfb" OFF)
+    if(PAPERPEEK_TEST_X11_REPEAT)
+      add_test(NAME x11.repeated COMMAND ${XVFB_RUN} -a -s "-screen 0 1920x1080x24 -nolisten tcp"
+               $<TARGET_FILE:x11_tests> $<TARGET_FILE:paperpeek> --repeat)
+      set_tests_properties(x11.repeated PROPERTIES RUN_SERIAL TRUE TIMEOUT 600
+                           ENVIRONMENT "PAPERPEEK_TEST_DISPLAY=isolated")
+    endif()
   endif()
 endif()
 if(BUILD_TESTING)

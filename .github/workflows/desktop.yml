@@ -21,7 +21,9 @@ jobs:
           - platform: linux-x11-x64
             os: ubuntu-24.04
           - platform: macos-universal
-            os: macos-15
+            # Build both slices on either host. A maintainer can use Intel
+            # to verify the other slice or when the Arm pool is unavailable.
+            os: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[mac-intel]') && 'macos-15-intel' || 'macos-15' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -43,11 +45,28 @@ jobs:
           if [[ "$RUNNER_OS" != Windows ]]; then
             args+=(-DCMAKE_BUILD_TYPE=Release)
           fi
+          if [[ "$RUNNER_OS" == Linux && "$CHECK_CYCLES" == true ]]; then
+            args+=(-DPAPERPEEK_TEST_X11_REPEAT=ON)
+          fi
           cmake -S . -B build "${args[@]}"
+        env:
+          CHECK_CYCLES: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-repeat]') && 'true' || 'false' }}
       - name: Build
         run: cmake --build build --parallel 4 --config Release
       - name: Test
         run: ctest --test-dir build -C Release --no-tests=error --output-on-failure --output-junit results.xml
+      - name: Verify the published universal preview on Intel
+        if: runner.os == 'macOS' && github.repository == 'TudouXiang/PaperPeek' && github.event_name == 'push' && contains(github.event.head_commit.message, '[mac-intel]')
+        run: |
+          test "$(uname -m)" = x86_64
+          url=https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.3/PaperPeek-macos-universal.zip
+          curl -fsSL --retry 2 --max-time 45 "$url" -o build/preview3.zip
+          echo '6d55d811c9ebc8b8dcf2c1e8dd7e7ce898a7417d195ae19b2ba155a738bc43b5  build/preview3.zip' | shasum -a 256 -c -
+          ditto -x -k build/preview3.zip build/preview3
+          app=build/preview3/PaperPeek/PaperPeek.app
+          lipo "$app/Contents/MacOS/PaperPeek" -verify_arch arm64 x86_64
+          codesign --verify --strict "$app"
+          "$app/Contents/MacOS/PaperPeek" --self-check
       - name: Compare preview 1 on the same virtual desktop
         if: runner.os == 'Windows' && github.repository == 'TudouXiang/PaperPeek' && github.event_name == 'push' && contains(github.event.head_commit.message, '[compare-windows]')
         shell: pwsh

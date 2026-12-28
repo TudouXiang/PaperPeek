@@ -6,6 +6,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <thread>
 #include <vector>
 #include <signal.h>
@@ -116,7 +117,97 @@ struct Fixture {
         fs::remove(dir);
     }
 };
-void exercise(char* binary) {
+std::vector<Window> rootWindows() {
+    Window r{},parent{},*children{};
+    unsigned count{};
+    CHECK(XQueryTree(d,root,&r,&parent,&children,&count) && children && count>=3);
+    std::vector<Window> ids(children,children+count);
+    XFree(children);
+    return ids;
+}
+std::vector<char> testPixels() {
+    // Only the synthetic document on the isolated Xvfb display. Keep the
+    // reference in memory so we can check every pixel after each restore.
+    XImage* image=XGetImage(d,root,x,y,width,height,AllPlanes,ZPixmap);
+    CHECK(image);
+    std::vector<char> data(image->data,image->data+image->bytes_per_line*height);
+    XDestroyImage(image);
+    return data;
+}
+long residentKiB(pid_t child) {
+    std::ifstream statm("/proc/"+std::to_string(child)+"/statm");
+    long pages{},resident{};
+    CHECK(statm>>pages>>resident);
+    return resident*sysconf(_SC_PAGESIZE)/1024;
+}
+long cpuTicks(pid_t child) {
+    std::ifstream stat("/proc/"+std::to_string(child)+"/stat");
+    std::string line;
+    CHECK(std::getline(stat,line));
+    std::istringstream fields(line.substr(line.rfind(')')+1));
+    std::string ignored;
+    for(int i=3;i<=13;++i) CHECK(fields>>ignored);
+    long user{},system{};
+    CHECK(fields>>user>>system);
+    return user+system;
+}
+void repeat(Fixture& app) {
+    const auto windows=rootWindows();
+    const auto reference=testPixels();
+    XEvent event{};
+    for(int i=0;i<500;++i) {
+        const int mode=i%5,corner=(i/5)%4;
+        int cx=mode==1 ? x+((corner&1)?width-7:7) : px;
+        int cy=mode==1 ? y+((corner&2)?height-7:7) : py;
+        point(cx,cy);
+        combo(true);
+        CHECK(until([&]{return pixel(cx,cy)==blue;}));
+        if(mode==1) {
+            button(1,true);
+            point(x+width/2,y+height/2);
+            int sx=x+((corner&1)?width-168:168),sy=y+((corner&2)?height-75:75);
+            CHECK(until([&]{return pixel(sx,sy)==blue;}));
+            button(1,false);
+        }
+        if(mode>=2) click(mode==4?6:2);
+        combo(false);
+        if(mode>=2) {
+            std::this_thread::sleep_for(240ms);
+            CHECK(pixel()==blue);
+            checkFocus();
+            key(XK_a,true);key(XK_a,false);
+            CHECK(until([&]{
+                while(XCheckWindowEvent(d,field,KeyPressMask,&event))
+                    if(event.xkey.keycode==XKeysymToKeycode(d,XK_a)) return true;
+                return false;
+            }));
+            if(mode==3) {
+                click(5);
+                CHECK(until([]{return pixel()==green;}));
+                click(4);
+                CHECK(until([]{return pixel()==blue;}));
+                click(1);
+            } else {key(XK_Escape,true);key(XK_Escape,false);}
+        }
+        CHECK(until([&]{return rootWindows()==windows;}));
+        checkFocus();
+        CHECK(testPixels()==reference);
+        CHECK(!XCheckMaskEvent(d,ButtonPressMask|ButtonReleaseMask,&event));
+        if(i==0 || (i+1)%50==0)
+            std::cout<<"cycles="<<i+1<<" rssKiB="<<residentKiB(app.child)<<std::endl;
+    }
+    const long initial=cpuTicks(app.child);
+    const auto start=std::chrono::steady_clock::now();
+    std::this_thread::sleep_for(60s);
+    const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+    const long used=cpuTicks(app.child)-initial;
+    CHECK(used>=0 && rootWindows()==windows && testPixels()==reference);
+    checkFocus();
+    std::cout<<"idleSeconds="<<seconds<<" ticks="<<used<<" ticksPerSecond="<<sysconf(_SC_CLK_TCK)
+             <<" rssKiB="<<residentKiB(app.child)<<std::endl;
+    CHECK(app.shutdown());
+}
+void exercise(char* binary,bool stress) {
     Fixture app;
     base=sample(green,"Back");
     middle=sample(blue,"Message");
@@ -128,6 +219,7 @@ void exercise(char* binary) {
     point(px,py);
     CHECK(pixel()==red);
     app.start(binary);
+    if(stress) {repeat(app);return;}
     combo(true);
     CHECK(until([]{return pixel()==blue;}));
     CHECK(pixel(x+40,y+505)==red);
@@ -260,13 +352,14 @@ void exercise(char* binary) {
 }
 } // namespace
 int main(int argc,char** argv) {
-    if(argc!=2 || !getenv("PAPERPEEK_TEST_DISPLAY") ||
+    const bool stress=argc==3 && std::string(argv[2])=="--repeat";
+    if((argc!=2 && !stress) || !getenv("PAPERPEEK_TEST_DISPLAY") ||
        std::string(getenv("PAPERPEEK_TEST_DISPLAY"))!="isolated") return 2;
     d=XOpenDisplay(nullptr);
     if(!d) return 3;
     root=DefaultRootWindow(d);
     int result=0;
-    try {exercise(argv[1]);}
+    try {exercise(argv[1],stress);}
     catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; result=1; }
     XCloseDisplay(d);
     return result;
