@@ -5,7 +5,8 @@
 <p align="center">掀开当前窗口的一角，看一眼下面的内容，继续在原处打字。</p>
 
 [![Desktop builds](https://github.com/TudouXiang/PaperPeek/actions/workflows/desktop.yml/badge.svg)](https://github.com/TudouXiang/PaperPeek/actions/workflows/desktop.yml)
-[![Preview 6](https://img.shields.io/badge/PaperPeek-preview%206-006f64)](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.6)
+[![Preview 7](https://img.shields.io/badge/PaperPeek-preview%207-006f64)](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.7)
+[![X11 Preview 8](https://img.shields.io/badge/X11-preview%208-255b72)](https://github.com/TudouXiang/PaperPeek/releases/tag/x11-v0.1.0-preview.8)
 
 **开发预览版** · Windows 11、Linux X11、GNOME 48 Wayland、macOS 14+。Windows 版内置练习，可先试着边看消息边填写地址。其他平台请先使用无敏感信息的窗口。
 
@@ -17,14 +18,16 @@
 
 | 平台 | 安装和运行 |
 | --- | --- |
-| [Windows 11 x64 便携包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.6/PaperPeek-windows-x64.zip) | 先从托盘退出旧版。解压，打开 `PaperPeek.exe`，点击「打开练习」。程序未签名。[Windows 使用指南](docs/windows.md) |
-| [Linux X11 x64 压缩包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.6/PaperPeek-linux-x11-x64.tar.gz) | 退出旧版，解压后运行 `./PaperPeek/bin/paperpeek`。基于 Ubuntu 24.04 构建，较老系统建议从源码编译。 |
-| [Linux GNOME 48 Wayland 扩展](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.6/PaperPeek-gnome-48-wayland.zip) | 仅适用于 GNOME Shell 48。保留 ZIP，按下方说明安装。该扩展在桌面合成器内运行。 |
-| [macOS 14+ 通用包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.6/PaperPeek-macos-universal.zip) | 适用于 Apple 芯片和 Intel。将 `PaperPeek.app` 放入「应用程序」。仅有临时签名，未经 Apple 公证，系统可能阻止打开。[macOS 使用指南](docs/macos.md) |
+| [Windows 11 x64 便携包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.7/PaperPeek-windows-x64.zip) | 先从托盘退出旧版。解压，打开 `PaperPeek.exe`，点击「打开练习」。程序未签名。[Windows 使用指南](docs/windows.md) |
+| [Linux X11 x64 压缩包](https://github.com/TudouXiang/PaperPeek/releases/download/x11-v0.1.0-preview.8/PaperPeek-linux-x11-x64.tar.gz) | 退出旧版，解压后运行 `./PaperPeek/bin/paperpeek`。基于 Ubuntu 24.04 构建，较老系统建议从源码编译。[X11 使用指南](docs/linux-x11.md) |
+| [Linux GNOME 48 Wayland 扩展](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.7/PaperPeek-gnome-48-wayland.zip) | 仅适用于 GNOME Shell 48。保留 ZIP，按下方说明安装。该扩展在桌面合成器内运行。 |
+| [macOS 14+ 通用包](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.7/PaperPeek-macos-universal.zip) | 适用于 Apple 芯片和 Intel。将 `PaperPeek.app` 放入「应用程序」。仅有临时签名，未经 Apple 公证，系统可能阻止打开。[macOS 使用指南](docs/macos.md) |
 
-**建议旧版用户升级到预览版 6**。长按鼠标收起预览时，部分旧版可能把松开事件传给原应用。这个版本包含 Windows、GNOME 48、macOS 的修复，以及 X11 预览版 5 的修复。详见[鼠标按键测试](docs/acceptance.md#预览版-6-鼠标按键)。
+**预览版 7**　按住快捷键后，直接用左键拖动卷边或露出的内容。向内拉大，往边缘缩小。下方有多扇窗口时，较小窗口周围会显示更深一层的内容。详见[多窗口与拖动测试](docs/acceptance.md#预览版-7-多窗口与拖动)。
 
-四个包共用[预览版 6](https://github.com/TudouXiang/PaperPeek/releases/tag/v0.1.0-preview.6)的 [SHA256SUMS.txt](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.6/SHA256SUMS.txt)。将下载文件的 SHA-256 与对应文件名所在行比对。
+**X11 预览版 8**　长按快捷键调整范围时，按键自动重复曾使固定的预览提前收起。Linux X11 用户请选用上表的修复版。其他平台继续使用预览版 7。见[三窗口实测对照](docs/acceptance.md#x11-预览版-8-长按固定)。
+
+下载后请按平台校验 SHA-256。使用 [Windows、GNOME 48、macOS 校验文件](https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.7/SHA256SUMS.txt)或 [X11 校验文件](https://github.com/TudouXiang/PaperPeek/releases/download/x11-v0.1.0-preview.8/SHA256SUMS.txt)，核对对应文件名所在行。
 
 查看[测试范围、实测数据和复验方法](docs/acceptance.md)，包括 [Word 输入](docs/acceptance.md#word-输入)与 [X11 连续操作](docs/acceptance.md#x11-连续操作)。
 
@@ -33,21 +36,31 @@
 在 Windows 上运行 `PaperPeek.exe --demo`，也可以在托盘图标的右键菜单中选择「打开练习」。三个原生窗口会重叠打开。
 
 1. 让光标留在「地址」输入框里，把鼠标移到右侧蓝绿色区域中央。
-2. 按住 **Ctrl + Alt + P**，查看下面的收件地址和跳动的时钟。
+2. 按住 **Ctrl + Alt + P**，查看下面的收件地址和跳动的时钟。继续按住快捷键，在露出的内容上按住左键，向左拉大，向右缩小。松开左键保留当前范围。
 3. 按一下鼠标中键，或在预览上用触控板双指横滑一次。固定后松开所有快捷键。在原输入框直接输入地址。把指针留在预览上，向下滚动查看门牌号，向上滚动返回消息。
 4. 按 **Esc** 收起。关闭任意一个练习窗口即可结束练习。内容只在内存中保留。
 
-实际使用时，让下层窗口保持打开并覆盖要查看的位置。先在前台文档中定位插入点，然后只移动鼠标。预览按窗口原有位置、大小和可重叠范围显示。被最小化、已隐藏或自行暂停刷新的应用可能无法提供实时内容。
+实际使用时，先在前台文档中定位插入点，将指针移到想看的位置。下层普通窗口按原有位置和层级一起显示。比如消息窗口只占中间一块，上下两侧会显示它后面的应用。没有窗口覆盖的空隙用底色填充，不采集桌面壁纸或图标。最小化、隐藏或自行暂停刷新的应用可能无法提供实时内容。
+
+<details>
+<summary>查看三扇窗口重叠时的实测画面</summary>
+
+![左侧寄件单保留输入光标，右侧同时露出蓝色消息窗口和位于其后的绿色便笺](docs/stack-typing.png)
+
+这是在 Linux X11 隔离桌面运行的三扇测试窗口。固定后仍能在左侧原输入框里补上门牌号。所有内容均为虚构数据。
+
+</details>
 
 ## 操作
 
 | 动作 | 操作方式 |
 | --- | --- |
 | 快速查看 | 将鼠标移到当前窗口内，按住快捷键。最近的边缘自动掀起。 |
+| 调整预览 | 按住快捷键，在卷边或露出的内容上按住左键。向窗口内拉大，向边缘缩小，可重复拉动。 |
 | 自由掀角 | 按住快捷键，从任意一角按住鼠标左键向内拖。 |
 | 恢复 | 松开快捷键。默认恢复动画为 200 毫秒。 |
-| 固定 | 掀开期间按中键，然后松开快捷键。 |
-| 查看其他层 | 将指针放在预览上，向下滚动进入更深一层，向上滚动返回。 |
+| 固定 | 掀开期间按中键，然后松开快捷键。固定后仍可拖动浅色纸背调整范围。 |
+| 查看其他层 | 在预览上向下滚动，逐层掀开下方窗口。向上滚动逐层放回。 |
 | 收起固定预览 | 按 Esc 或在预览内单击左键。点击由预览处理。 |
 
 **触控板**　从预览版 3 起，按住快捷键后，在已经露出的区域双指向左或向右横滑一次即可固定。松开快捷键，双指纵向滚动逐层查看。要收起，可以按 Esc，也可以在横向滚动完全停止约半秒后再横滑一次。横向滚轮也可用。预览版 1 和 2 请使用中键固定。
@@ -110,10 +123,10 @@ cmake --install build --config Release --prefix dist
 .\dist\PaperPeek.exe --demo
 ```
 
-**Ubuntu / Debian X11** 需要 XComposite、Render、Shape。Xvfb、xauth 和 libXtst 用于隔离的桌面集成测试。
+**Ubuntu / Debian X11** 需要 XComposite、Render、Shape。建议同时安装 XDamage，静止预览可以按需刷新。Xvfb、xauth 和 libXtst 用于隔离的桌面集成测试。
 
 ```sh
-sudo apt install build-essential cmake libx11-dev libxcomposite-dev libxrender-dev libxext-dev xvfb xauth libxtst-dev
+sudo apt install build-essential cmake libx11-dev libxcomposite-dev libxdamage-dev libxrender-dev libxext-dev xvfb xauth libxtst-dev
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
@@ -135,6 +148,6 @@ Windows 的桌面测试会短暂显示小块测试色板，需要可交互桌面
 
 ## 当前范围
 
-本项目处于预览期。已实现快捷键、临时固定、翻层、双指横滑、恢复时长调整和应用排除名单。本机已在 Word 空白表格中配合模拟消息窗口完成输入验证。Linux X11 的[隔离桌面复验](docs/acceptance.md#x11-应用和拖动)覆盖 Firefox、终端、视频播放和文件管理器。真实 Word 与微信组合、混合缩放多屏和完整性能指标仍需分平台验收。当前未附开源许可证。
+本项目处于预览期。已实现快捷键、临时固定、翻层、双指横滑、恢复时长调整和应用排除名单。早期构建已在本机 Word 空白表格中配合模拟消息窗口完成输入验证。预览版 7 在 Windows 原生练习窗口确认了拖动、固定和中文输入。Linux X11 的[隔离桌面复验](docs/acceptance.md#x11-应用和拖动)覆盖 Firefox、终端、视频播放和文件管理器。真实 Word 与微信组合、混合缩放多屏和完整性能指标仍需分平台验收。当前未附开源许可证。
 
 有关覆盖层、输入路由和隐私边界的技术说明，请参阅[实现说明](docs/architecture.md)。
