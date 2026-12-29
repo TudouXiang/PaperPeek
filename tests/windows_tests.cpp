@@ -163,6 +163,89 @@ void lifetime() {
     CHECK(IsWindowVisible(p.front.hwnd));
     CHECK(bounds(p.front.hwnd)==area);
 }
+// Same arrangement as a short floating window across the middle of a
+// larger document, with another application visible above and below it.
+void stacked(bool pixels) {
+    if(!pixels) privateDesktop();
+    Sample bottom(green,true), middle(blue,true), front(red,true);
+    CHECK(SetWindowPos(middle.hwnd,nullptr,area.x-25,area.y+86,180,128,
+                       SWP_NOACTIVATE|SWP_NOZORDER));
+    paint(middle.hwnd,blue);
+    SetActiveWindow(front.hwnd);
+    SetFocus(front.hwnd);
+    auto before=GetFocus();
+    const Point mark{area.x+99.,area.y+140.};
+    Activity app;
+    CHECK(app.start(front.hwnd,mark,Settings{},0));
+    CHECK(app.advance(125,true));
+    auto check=[&](int dx,int dy,COLORREF color) {
+        if(pixels) CHECK(similar(colorAt(dx,dy),color));
+        else CHECK((WindowFromPoint({area.x+dx,area.y+dy})==front.hwnd)==(color==red));
+    };
+    settle();
+    check(30,32,green);
+    check(30,145,blue);
+    check(30,265,green);
+    check(315,145,red);
+    CHECK(app.mouse(Action::leftDown,mark,130) && app.dragging());
+    app.mouse(Action::motion,{mark.x+220,mark.y},136);
+    CHECK(app.advance(144,true));
+    settle();
+    check(30,145,blue);
+    check(250,145,green);
+    app.mouse(Action::motion,{mark.x-48,mark.y},149);
+    CHECK(app.advance(155,true));
+    CHECK(app.mouse(Action::leftUp,{mark.x-48,mark.y},160));
+    CHECK(app.mouse(Action::middleDown,mark,170));
+    CHECK(app.advance(175,false) && app.pinned());
+    settle();
+    check(250,145,red);
+    check(20,145,blue);
+    check(20,25,green);
+    CHECK(app.mouse(Action::wheel,{area.x+20.,mark.y},185,-120));
+    CHECK(app.advance(190,false));
+    settle();
+    check(20,145,green);
+    CHECK(app.mouse(Action::wheel,{area.x+20.,mark.y},200,120));
+    CHECK(app.advance(210,false));
+    if(pixels) {
+        paint(bottom.hwnd,RGB(125,75,185));
+        settle();
+        check(20,25,RGB(125,75,185));
+        check(20,145,blue);
+    }
+    CHECK(GetFocus()==before);
+    CHECK(SetWindowDisplayAffinity(bottom.hwnd,WDA_EXCLUDEFROMCAPTURE));
+    CHECK(!app.advance(350,false));
+    CHECK(GetFocus()==before && bounds(front.hwnd)==area);
+    CHECK(GetWindow(front.hwnd,GW_HWNDNEXT)==middle.hwnd);
+    CHECK(GetWindow(middle.hwnd,GW_HWNDNEXT)==bottom.hwnd);
+    settle();
+    check(30,145,red);
+    check(30,265,red);
+    // A protected window behind the small one must block everything behind
+    // it. The uncovered background must not leak the lifted document either.
+    CHECK(app.start(front.hwnd,mark,Settings{},420));
+    CHECK(app.advance(555,true));
+    settle();
+    check(30,145,blue);
+    if(pixels) CHECK(similar(colorAt(30,32),GetSysColor(COLOR_BACKGROUND)));
+    CHECK(app.mouse(Action::wheel,mark,560,-120));
+    CHECK(app.advance(570,true) && app.source()==middle.hwnd);
+    CHECK(app.mouse(Action::leftDown,{area.x+30.,area.y+32.},580));
+    CHECK(app.mouse(Action::leftUp,{area.x+30.,area.y+32.},582));
+    CHECK(!app.advance(800,true));
+    CHECK(SetWindowDisplayAffinity(bottom.hwnd,WDA_NONE));
+    CHECK(app.start(front.hwnd,mark,Settings{},900));
+    CHECK(app.advance(1020,true));
+    CHECK(SetWindowPos(bottom.hwnd,nullptr,area.x-10,area.y-10,area.w+20,area.h+20,
+                       SWP_NOACTIVATE|SWP_NOZORDER));
+    CHECK(app.mouse(Action::wheel,mark,1025,-120));
+    CHECK(!app.advance(1030,true));
+    CHECK(GetFocus()==before);
+}
+void multiple() {stacked(false);}
+void composite() {stacked(true);}
 void typing() {
     privateDesktop();
     Sample bottom(green,true), under(blue,true), front(red,true);
@@ -394,7 +477,7 @@ int main(int argc,char** argv) {
     try {
 #define CASE(name) if(std::string_view(argv[1])==#name) { name(); return 0; }
         CASE(live) CASE(focus) CASE(protect) CASE(conflict) CASE(lifetime) CASE(typing)
-        CASE(repeated) CASE(fixture) CASE(interrupted) CASE(pinnedChild)
+        CASE(repeated) CASE(fixture) CASE(interrupted) CASE(pinnedChild) CASE(multiple) CASE(composite)
         throw std::runtime_error(std::string("unknown case: ")+argv[1]);
     } catch (const std::exception& e) {
         std::cerr<<e.what()<<"\n";

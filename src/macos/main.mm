@@ -108,6 +108,7 @@ static CGEventRef mouseTap(CGEventTapProxy,CGEventType type,CGEventRef event,voi
     NSMenu* menu=[NSMenu new];
     menu.delegate=self;
     _status=[menu addItemWithTitle:@"PaperPeek" action:nil keyEquivalent:@""];
+    [menu addItemWithTitle:@"左键拖动卷边或预览区可调整范围" action:nil keyEquivalent:@""];
     [menu addItemWithTitle:@"中键或双指横滑固定，滚动翻层，Esc 恢复" action:nil keyEquivalent:@""];
     [menu addItem:[NSMenuItem separatorItem]];
     [menu addItemWithTitle:@"快捷键与设置…" action:@selector(settings:) keyEquivalent:@","].target=self;
@@ -217,12 +218,14 @@ static CGEventRef mouseTap(CGEventTapProxy,CGEventType type,CGEventRef event,voi
     auto button=CGEventGetIntegerValueField(event,kCGMouseEventButtonNumber);
     if((type==kCGEventOtherMouseUp || type==kCGEventOtherMouseDown) && button!=2) return NO;
     if(type==kCGEventLeftMouseDragged) {
-        if(!_buttons.drag(_session,p)) return NO;
-        _dirty=YES;
-        return YES;
+        auto result=_buttons.drag(_session,p);
+        if(result.repaint) _dirty=YES;
+        return result.consume;
     }
     if(type==kCGEventLeftMouseUp || type==kCGEventRightMouseUp || type==kCGEventOtherMouseUp) {
-        if(!_buttons.release(_session,type,now())) return NO;
+        auto result=_buttons.release(_session,type,p,now());
+        if(!result.consume) return NO;
+        if(result.repaint) _dirty=YES;
         if(!_session.active() && !_buttons.pending()) {
             // Perform teardown after returning from the event tap callback.
             const auto generation=_generation;
@@ -234,8 +237,7 @@ static CGEventRef mouseTap(CGEventTapProxy,CGEventType type,CGEventRef event,voi
     }
     if(!_session.active()) return NO;
     const auto& fold=_session.fold();
-    auto& source=_selection.below[_session.index()];
-    bool hit=(fold.revealed(p) && source.bounds.contains(p)) || (fold.ink(p)>>24)!=0;
+    bool hit=fold.revealed(p) || (fold.ink(p)>>24)!=0;
     if(type==kCGEventScrollWheel) {
         bool continuous=CGEventGetIntegerValueField(event,kCGScrollWheelEventIsContinuous);
         auto amount=[&](CGEventField line,CGEventField points) {
@@ -279,18 +281,23 @@ static CGEventRef mouseTap(CGEventTapProxy,CGEventType type,CGEventRef event,voi
             if(!app || app->_generation!=generation) return;
             if(error || !content || ![app valid]) { [app stop]; return; }
             if(app->_selection.below[app->_session.index()]!=requested) return;
-            for(SCWindow* window in content.windows) {
-                if(window.windowID!=requested.id ||
-                   window.owningApplication.processID!=requested.pid || !window.isOnScreen) continue;
-                [app->_preview showOver:app->_selection.front.bounds source:window
-                                  frame:requested.bounds failure:^{
-                    PPController* active=weakSelf;
-                    if(active && active->_generation==generation) [active stop];
-                }];
-                if(app->_generation==generation) [app->_preview render:app->_session.fold()];
-                return;
+            auto visible=peek::mac::visible(app->_selection,app->_session.index());
+            NSMutableArray<SCWindow*>* sources=[NSMutableArray array];
+            for(const auto& entry:visible) {
+                SCWindow* source=nil;
+                for(SCWindow* window in content.windows) {
+                    if(window.windowID==entry.id && window.owningApplication.processID==entry.pid &&
+                       window.isOnScreen) {source=window;break;}
+                }
+                if(!source) {[app stop];return;}
+                [sources addObject:source];
             }
-            [app stop];
+            if(!sources.count) {[app stop];return;}
+            [app->_preview showOver:app->_selection.front.bounds sources:sources frames:visible failure:^{
+                PPController* active=weakSelf;
+                if(active && active->_generation==generation) [active stop];
+            }];
+            if(app->_generation==generation) [app->_preview render:app->_session.fold()];
         });
     }];
 }

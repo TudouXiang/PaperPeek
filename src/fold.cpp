@@ -62,40 +62,34 @@ std::vector<Rect> Fold::tiles(Rect clip) const {
         std::swap(f.normal.x,f.normal.y);
     }
     const bool left=f.normal.x>0;
-    int top=clip.y, need=0, limit=clip.w;
-    auto flush=[&](int bottom){
-        if(need>0 && bottom>top) {
-            Rect r{left?clip.x:clip.right()-need, top, need, bottom-top};
+    // Visit rows from widest to narrowest. A run can never grow wider,
+    // so only its original width (not a search for the maximum) matters.
+    const bool down=f.normal.y>=0;
+    int start=0,need=0;
+    auto flush=[&](int end){
+        if(need>0) {
+            Rect r{left?clip.x:clip.right()-need,down?clip.y+start:clip.bottom()-end,need,end-start};
             result.push_back(flip?swap(r):r);
         }
-        top=bottom;
-        need=0;
-        limit=clip.w;
+        start=end;
     };
-    for(int y=clip.y; y<clip.bottom(); ++y) {
+    for(int row=0;row<clip.h;++row) {
+        const int y=down?clip.y+row:clip.bottom()-row-1;
         auto [l,r]=f.span(clip,y);
-        if(l>=r) { flush(y); top=y+1; continue; }
-        int minWidth=r-l, maxWidth=std::min(clip.w,minWidth+48);
+        if(l>=r) {flush(row);return result;}
+        const int width=r-l;
+        if(width==need) continue;
         auto opaqueAt=[&](int offset) {
             int x=left?clip.x+offset:clip.right()-offset-1;
             return (f.ink({x+0.5,y+0.5})>>24)==255;
         };
-        // The dominant axis is horizontal after transposition. On that
-        // axis the projected back has one contiguous opaque interval.
-        if(minWidth<maxWidth && !opaqueAt(minWidth)) maxWidth=minWidth;
-        else if(minWidth<maxWidth && !opaqueAt(maxWidth-1)) {
-            int lo=minWidth,hi=maxWidth-1;
-            while(hi-lo>1) {
-                int mid=(lo+hi)/2;
-                if(opaqueAt(mid)) lo=mid; else hi=mid;
-            }
-            maxWidth=hi;
-        }
-        if(minWidth>limit || maxWidth<need) flush(y);
-        need=std::max(need,minWidth);
-        limit=std::min(limit,maxWidth);
+        // The projected back on the dominant axis has a single opaque
+        // interval. Never extend into its translucent rim or its shadow.
+        if(need>width && opaqueAt(width) && opaqueAt(need-1)) continue;
+        flush(row);
+        need=width;
     }
-    flush(clip.bottom());
+    flush(clip.h);
     return result;
 }
 
@@ -103,11 +97,31 @@ std::vector<Rect> Fold::tiles(Rect clip) const {
 // by the OS compositor, so a pinned curl never needs to be rasterized again.
 Rect Fold::band() const {
     if(depth<=0 || area.empty()) return {};
-    const double end=back+shadow(), start=-shadow();
+    const double blur=shadow(),end=back+blur,start=-blur;
+    // The free edges of the flap can cut off most of the enclosing strip.
+    // In corner-local coordinates u,v the projection satisfies
+    // ax*u + ay*v = depth+t. On the flat back and its shadow a visible
+    // sample also needs v >= ay*offset(t)-blur. That bound is affine on
+    // [radius,back] and [back,back+blur], so check just the endpoints.
+    const double stretch=(depth-(std::numbers::pi-1.)*radius)/std::max(.001,back-radius);
+    const double tip=back+(std::numbers::pi-1.)*radius+(back-radius)*stretch;
+    auto limit=[&](double ax,double ay,int length) {
+        if(ax<1.e-10 || radius>back) return length;
+        const double curved=depth+radius;
+        const double flat=depth+end-ay*(ay*(tip+blur)-blur);
+        const double far=std::max({curved,curved+ay*(blur-ay*std::numbers::pi*radius),flat});
+        return int(std::min(double(length),std::ceil(far/ax)+1.));
+    };
+    const auto ax=std::abs(normal.x),ay=std::abs(normal.y);
+    Rect clip=area;
+    clip.w=limit(ax,ay,area.w);
+    clip.h=limit(ay,ax,area.h);
+    if(normal.x<0) clip.x=area.right()-clip.w;
+    if(normal.y<0) clip.y=area.bottom()-clip.h;
     int l=area.right(), top=area.bottom(), r=area.x, bot=area.y;
-    for(int y=area.y; y<area.bottom(); ++y) {
-        auto [a,b]=span(area,y,end);
-        auto [c,d]=span(area,y,start);
+    for(int y=clip.y; y<clip.bottom(); ++y) {
+        auto [a,b]=span(clip,y,end);
+        auto [c,d]=span(clip,y,start);
         if(c<d) {
             if(a==c) a=d;
             else b=c;

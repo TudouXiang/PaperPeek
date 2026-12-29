@@ -3,6 +3,9 @@
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 #include <X11/extensions/XTest.h>
+#ifdef PAPERPEEK_XDAMAGE
+#include <X11/extensions/Xdamage.h>
+#endif
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -221,7 +224,97 @@ void repeat(Fixture& app) {
              <<" rssKiB="<<residentKiB(app.child)<<std::endl;
     CHECK(app.shutdown());
 }
-void exercise(char* binary,bool stress,int dpi) {
+void stacked(Fixture& app) {
+    XMoveResizeWindow(d,middle,x-20,y+120,264,300);
+    point(x+148,y+248);
+    combo(true);
+    CHECK(until([]{return pixel(x+34,y+233)==blue;}));
+    CHECK(until([]{return pixel(x+42,y+55)==green && pixel(x+42,y+460)==green;}));
+    std::this_thread::sleep_for(140ms);
+    CHECK(pixel(x+480,y+250)==red);
+    button(1,true);
+    point(x+540,y+248);
+    CHECK(until([]{return pixel(x+420,y+230)==green;}));
+    CHECK(pixel(x+34,y+233)==blue);
+    point(x+54,y+248);
+    CHECK(until([]{return pixel(x+420,y+230)==red;}));
+    button(1,false);
+    click(2);
+    combo(false);
+    std::this_thread::sleep_for(260ms);
+    checkNoButtons("resize");
+    checkFocus();
+    CHECK(pixel(x+32,y+233)==blue);
+    CHECK(pixel(x+32,y+55)==green);
+    // After pinning, the widest part of the paper is still draggable.
+    point(x+145,y+248);
+    button(1,true);
+    point(x+550,y+248);
+    CHECK(until([]{return pixel(x+380,y+233)==green;}));
+    button(1,false);
+    checkNoButtons("pinned drag");
+    checkFocus();
+    for(Window source:{base,middle}) {
+        XSetWindowBackground(d,source,gold);
+        XClearWindow(d,source);
+        XFlush(d);
+        const int dy=source==base?55:233;
+        CHECK(until([&]{return pixel(x+32,y+dy)==gold;}));
+    }
+    XUnmapWindow(d,base);
+    XFlush(d);
+    CHECK(until([]{return pixel(x+32,y+233)==red;}));
+    checkFocus();
+    CHECK(app.shutdown());
+}
+#ifdef PAPERPEEK_XDAMAGE
+void changes(Fixture& app) {
+    int event=0,error=0,major=0,minor=0;
+    CHECK(XDamageQueryExtension(d,&event,&error) && XDamageQueryVersion(d,&major,&minor));
+    auto before=rootWindows();
+    combo(true);
+    CHECK(until([]{return pixel()==blue;}));
+    click(2);
+    combo(false);
+    std::this_thread::sleep_for(350ms);
+    auto windows=rootWindows();
+    CHECK(windows.size()==before.size()+1);
+    Window overlay=windows.back();
+    CHECK(overlay!=top && overlay!=middle && overlay!=base);
+    Damage damage=XDamageCreate(d,overlay,XDamageReportNonEmpty);
+    XEvent e{};
+    CHECK(until([&]{return XCheckTypedEvent(d,event+XDamageNotify,&e);}));
+    XDamageSubtract(d,damage,None,None);
+    XSync(d,False);
+    int repaints=0;
+    for(int i=0;i<50;++i) {
+        std::this_thread::sleep_for(20ms);
+        if(XCheckTypedEvent(d,event+XDamageNotify,&e)) {
+            repaints++;
+            XDamageSubtract(d,damage,None,None);
+            XFlush(d);
+        }
+    }
+    std::cout<<"Static preview redraw intervals: "<<repaints<<" / 50"<<std::endl;
+    CHECK(repaints<=1);
+    XClearArea(d,overlay,px-x-4,py-y-4,8,8,True);
+    XSync(d,False);
+    CHECK(until([]{return pixel()==blue;}));
+    for(unsigned color:{gold,green,blue,gold}) {
+        XSetWindowBackground(d,middle,color);
+        XClearArea(d,middle,px-x-4,py-y-4,8,8,False);
+        XFlush(d);
+        CHECK(until([&]{return pixel()==color;}));
+        CHECK(pixel(px+10,py)==blue);
+    }
+    XDamageDestroy(d,damage);
+    key(XK_Escape,true);key(XK_Escape,false);
+    CHECK(until([]{return pixel()==red;}));
+    checkFocus();
+    CHECK(app.shutdown());
+}
+#endif
+void exercise(char* binary,const std::string& mode,int dpi) {
     Fixture app;
     base=sample(green,"Back");
     middle=sample(blue,"Message");
@@ -233,7 +326,11 @@ void exercise(char* binary,bool stress,int dpi) {
     point(px,py);
     CHECK(pixel()==red);
     app.start(binary);
-    if(stress) {repeat(app);return;}
+    if(mode=="--repeat") {repeat(app);return;}
+    if(mode=="--stacked") {stacked(app);return;}
+#ifdef PAPERPEEK_XDAMAGE
+    if(mode=="--changes") {changes(app);return;}
+#endif
     combo(true);
     CHECK(until([]{return pixel()==blue;}));
     if(dpi) {
@@ -443,9 +540,13 @@ void exercise(char* binary,bool stress,int dpi) {
 }
 } // namespace
 int main(int argc,char** argv) {
-    const bool stress=argc==3 && std::string(argv[2])=="--repeat";
+    const std::string mode=argc>=3?argv[2]:"";
+    bool special=mode=="--repeat" || mode=="--stacked";
+#ifdef PAPERPEEK_XDAMAGE
+    special|=mode=="--changes";
+#endif
     const bool layout=argc==5 && std::string(argv[2])=="--layout";
-    if((argc!=2 && !stress && !layout) || !getenv("PAPERPEEK_TEST_DISPLAY") ||
+    if((argc!=2 && !(argc==3 && special) && !layout) || !getenv("PAPERPEEK_TEST_DISPLAY") ||
        std::string(getenv("PAPERPEEK_TEST_DISPLAY"))!="isolated") return 2;
     d=XOpenDisplay(nullptr);
     if(!d) return 3;
@@ -466,7 +567,7 @@ int main(int argc,char** argv) {
             const char* actual=XGetDefault(d,"Xft","dpi");
             CHECK(actual && std::stoi(actual)==dpi);
         }
-        exercise(argv[1],stress,dpi);
+        exercise(argv[1],mode,dpi);
     }
     catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; result=1; }
     XCloseDisplay(d);

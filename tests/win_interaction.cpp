@@ -295,7 +295,39 @@ void longClicks(Practice& app) {
     app.focus();
 }
 
-void interact(bool baseline) {
+void resizePreview(Practice& app) {
+    std::cout<<"Testing quick-edge resize before and after pinning\n";
+    const auto probe=app.at(360,366);
+    const auto original=RGB(255,255,255),under=RGB(242,247,249);
+    app.move(app.mark);
+    app.hold();
+    app.opened();
+    Sleep(145);
+    CHECK(app.color(probe,original));
+    app.send({app.mouse(MOUSEEVENTF_LEFTDOWN)});
+    app.move(app.at(265,222));
+    app.waitFor([&]{return app.color(probe,under);},"Dragging the reveal did not expand it");
+    app.move(app.mark);
+    app.send({app.mouse(MOUSEEVENTF_LEFTUP)});
+    app.waitFor([&]{return app.color(probe,original);},"Dragging back did not reduce the reveal");
+    app.opened();
+    app.send({app.mouse(MOUSEEVENTF_MIDDLEDOWN),app.mouse(MOUSEEVENTF_MIDDLEUP)});
+    app.release();
+    app.opened();
+    app.move(app.at(502,222));
+    CHECK(WindowFromPoint(app.at(502,222))!=app.form);
+    app.send({app.mouse(MOUSEEVENTF_LEFTDOWN)});
+    app.move(app.at(165,222));
+    app.send({app.mouse(MOUSEEVENTF_LEFTUP)});
+    app.waitFor([&]{return app.color(probe,under);},"Pinned paper did not resize");
+    app.focus();
+    app.send({app.key(VK_ESCAPE),app.key(VK_ESCAPE,true)});
+    app.closed();
+    CHECK(app.color(probe,original));
+    app.move(app.mark);
+}
+
+void interact(bool baseline,bool preview6) {
     Practice app;
     app.start();
     auto rect=bounds(app.form);
@@ -402,6 +434,7 @@ void interact(bool baseline) {
     std::cout<<"],\"dragRegionMs\":[";
     for(int i=0;i<samples;++i) std::cout<<(i?",":"")<<regions[i];
     std::cout<<"],\"clockChangedPixels\":"<<different<<"}\n";
+    if(!baseline && !preview6) resizePreview(app);
     if(!baseline) longClicks(app);
 }
 } // namespace
@@ -409,8 +442,9 @@ void interact(bool baseline) {
 int main(int argc,char** argv) try {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const bool baseline=argc==2 && std::string_view(argv[1])=="--preview-1";
-    CHECK(argc==1 || baseline);
-    interact(baseline);
+    const bool preview6=argc==2 && std::string_view(argv[1])=="--preview-6";
+    CHECK(argc==1 || baseline || preview6);
+    interact(baseline,preview6);
     return 0;
 } catch(const std::exception& e) {
     std::cerr<<e.what()<<"\n";

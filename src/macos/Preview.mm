@@ -34,22 +34,30 @@ CGImageRef sheet(const peek::Fold& f,peek::Rect band) {
 - (BOOL)canBecomeMainWindow {return NO;}
 @end
 
+@interface PPSource : NSObject
+@property(nonatomic,strong) SCStream* stream;
+@property(nonatomic,strong) AVSampleBufferDisplayLayer* video;
+@property(nonatomic) BOOL ready;
+@end
+@implementation PPSource
+@end
+
 @implementation PPPreview {
     PPSurface* _panel;
-    SCStream* _stream;
-    AVSampleBufferDisplayLayer* _video;
+    NSMutableArray<PPSource*>* _sources;
+    CALayer* _content;
     CAShapeLayer* _clip;
     CALayer* _paper;
-    peek::Rect _front,_source;
+    peek::Rect _front;
     void (^_failure)(void);
-    BOOL _ready;
+    NSUInteger _waiting;
 }
 
-- (void)showOver:(peek::Rect)front source:(SCWindow*)source
-           frame:(peek::Rect)sourceFrame failure:(void (^)(void))failure {
+- (void)showOver:(peek::Rect)front sources:(NSArray<SCWindow*>*)sources
+          frames:(const std::vector<peek::mac::Entry>&)frames failure:(void (^)(void))failure {
     [self stop];
+    if(!sources.count || sources.count!=frames.size()) {failure();return;}
     _front=front;
-    _source=sourceFrame;
     _failure=[failure copy];
     CGFloat top=NSMaxY(NSScreen.screens.firstObject.frame);
     NSRect frame=NSMakeRect(front.x,top-front.bottom(),front.w,front.h);
@@ -68,16 +76,36 @@ CGImageRef sheet(const peek::Fold& f,peek::Rect band) {
     _panel.contentView.wantsLayer=YES;
     auto root=_panel.contentView.layer;
     root.masksToBounds=YES;
-    _video=[AVSampleBufferDisplayLayer layer];
-    _video.frame=local(sourceFrame,front);
-    _video.videoGravity=AVLayerVideoGravityResize;
+    _content=[CALayer layer];
+    _content.frame=root.bounds;
+    _content.backgroundColor=NSColor.windowBackgroundColor.CGColor;
     _clip=[CAShapeLayer layer];
-    _clip.frame=_video.bounds;
-    _video.mask=_clip;
-    [root addSublayer:_video];
+    _clip.frame=_content.bounds;
+    _content.mask=_clip;
+    [root addSublayer:_content];
     _paper=[CALayer layer];
     [root addSublayer:_paper];
 
+    // Never capture the display. Stack only the window streams that can
+    // contribute pixels, back to front, under one moving crease mask.
+    _sources=[NSMutableArray array];
+    _waiting=sources.count;
+    for(NSUInteger i=sources.count;i>0;--i) {
+        if(![self addSource:sources[i-1] frame:frames[i-1].bounds]) return;
+    }
+}
+
+- (PPSource*)sourceFor:(SCStream*)stream {
+    for(PPSource* source in _sources) if(source.stream==stream) return source;
+    return nil;
+}
+
+- (BOOL)addSource:(SCWindow*)source frame:(peek::Rect)sourceFrame {
+    PPSource* item=[PPSource new];
+    item.video=[AVSampleBufferDisplayLayer layer];
+    item.video.frame=local(sourceFrame,_front);
+    item.video.videoGravity=AVLayerVideoGravityResize;
+    [_content addSublayer:item.video];
     auto filter=[[SCContentFilter alloc] initWithDesktopIndependentWindow:source];
     auto config=[SCStreamConfiguration new];
     double scale=std::clamp(double(filter.pointPixelScale),1.,3.);
@@ -89,27 +117,32 @@ CGImageRef sheet(const peek::Fold& f,peek::Rect band) {
     config.capturesAudio=NO;
     config.showsCursor=NO;
     config.ignoreShadowsSingleWindow=YES;
-    _stream=[[SCStream alloc] initWithFilter:filter configuration:config delegate:self];
+    SCStream* started=[[SCStream alloc] initWithFilter:filter configuration:config delegate:self];
+    item.stream=started;
+    [_sources addObject:item];
     NSError* error=nil;
-    if(![_stream addStreamOutput:self type:SCStreamOutputTypeScreen
+    if(![started addStreamOutput:self type:SCStreamOutputTypeScreen
             sampleHandlerQueue:dispatch_get_main_queue() error:&error]) {
-        [self failed:_stream];
-        return;
+        [self failed:started];
+        return NO;
     }
-    SCStream* started=_stream;
     __weak PPPreview* weakSelf=self;
-    [_stream startCaptureWithCompletionHandler:^(NSError* e){
+    [started startCaptureWithCompletionHandler:^(NSError* e){
         if(e) dispatch_async(dispatch_get_main_queue(),^{ [weakSelf failed:started]; });
     }];
+    __weak SCStream* weakStream=started;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(),^{
         PPPreview* live=weakSelf;
-        if(live && live->_stream==started && !live->_ready) [live failed:started];
+        PPSource* current=[live sourceFor:weakStream];
+        if(current && !current.ready) [live failed:current.stream];
     });
+    return YES;
 }
 
 - (void)stream:(SCStream*)stream didOutputSampleBuffer:(CMSampleBufferRef)sample
         ofType:(SCStreamOutputType)type {
-    if(stream!=_stream || type!=SCStreamOutputTypeScreen || !CMSampleBufferIsValid(sample)) return;
+    PPSource* item=[self sourceFor:stream];
+    if(!item || type!=SCStreamOutputTypeScreen || !CMSampleBufferIsValid(sample)) return;
     NSArray* rows=(__bridge NSArray*)CMSampleBufferGetSampleAttachmentsArray(sample,false);
     NSDictionary* values=rows.firstObject;
     NSNumber* value=values[SCStreamFrameInfoStatus];
@@ -119,17 +152,17 @@ CGImageRef sheet(const peek::Fold& f,peek::Rect band) {
         [self failed:stream];return;
     }
     if(status!=SCFrameStatusComplete || !CMSampleBufferGetImageBuffer(sample)) return;
-    if(_video.status==AVQueuedSampleBufferRenderingStatusFailed) {[self failed:stream];return;}
-    if(!_video.readyForMoreMediaData) return;
+    if(item.video.status==AVQueuedSampleBufferRenderingStatusFailed) {[self failed:stream];return;}
+    if(!item.video.readyForMoreMediaData) return;
     auto attachments=CMSampleBufferGetSampleAttachmentsArray(sample,true);
     if(attachments && CFArrayGetCount(attachments)) {
         auto opts=(CFMutableDictionaryRef)CFArrayGetValueAtIndex(attachments,0);
         CFDictionarySetValue(opts,kCMSampleAttachmentKey_DisplayImmediately,kCFBooleanTrue);
     }
-    [_video enqueueSampleBuffer:sample];
-    if(!_ready) {
-        _ready=YES;
-        [_panel orderFrontRegardless];
+    [item.video enqueueSampleBuffer:sample];
+    if(!item.ready) {
+        item.ready=YES;
+        if(--_waiting==0) [_panel orderFrontRegardless];
     }
 }
 
@@ -139,9 +172,9 @@ CGImageRef sheet(const peek::Fold& f,peek::Rect band) {
     [CATransaction setDisableActions:YES];
     CGMutablePathRef path=CGPathCreateMutable();
     bool start=true;
-    for(auto p:fold.polygon(_source)) {
-        if(start) CGPathMoveToPoint(path,nullptr,p.x-_source.x,_source.bottom()-p.y);
-        else CGPathAddLineToPoint(path,nullptr,p.x-_source.x,_source.bottom()-p.y);
+    for(auto p:fold.polygon(_front)) {
+        if(start) CGPathMoveToPoint(path,nullptr,p.x-_front.x,_front.bottom()-p.y);
+        else CGPathAddLineToPoint(path,nullptr,p.x-_front.x,_front.bottom()-p.y);
         start=false;
     }
     if(!start) CGPathCloseSubpath(path);
@@ -150,8 +183,8 @@ CGImageRef sheet(const peek::Fold& f,peek::Rect band) {
     int scale=std::clamp(int(std::lround(_panel.backingScaleFactor)),1,3);
     auto pixels=fold.pixels(scale);
     auto band=pixels.band();
-    _paper.hidden=band.empty();
-    if(!band.empty() && int64_t(band.w)*band.h<=32*1024*1024) {
+    _paper.hidden=band.empty() || int64_t(band.w)*band.h>32*1024*1024;
+    if(!_paper.hidden) {
         auto rect=peek::localBottomUp(band,pixels.area);
         _paper.frame=CGRectMake(double(rect.x)/scale,double(rect.y)/scale,
                                double(rect.w)/scale,double(rect.h)/scale);
@@ -168,23 +201,23 @@ CGImageRef sheet(const peek::Fold& f,peek::Rect band) {
     dispatch_async(dispatch_get_main_queue(),^{ [self failed:stream]; });
 }
 - (void)failed:(SCStream*)stream {
-    if(stream!=_stream) return;
+    if(![self sourceFor:stream]) return;
     auto callback=_failure;
     [self stop];
     if(callback) callback();
 }
 - (void)stop {
-    SCStream* stream=_stream;
-    _stream=nil;
+    auto previous=_sources;
+    _sources=nil;
     _failure=nil;
-    _ready=NO;
+    _waiting=0;
     [_panel orderOut:nil];
-    if(stream) {
-        [stream removeStreamOutput:self type:SCStreamOutputTypeScreen error:nullptr];
-        [stream stopCaptureWithCompletionHandler:^(NSError* error){(void)error;}];
+    for(PPSource* item in previous) {
+        [item.stream removeStreamOutput:self type:SCStreamOutputTypeScreen error:nullptr];
+        [item.stream stopCaptureWithCompletionHandler:^(NSError* error){(void)error;}];
+        [item.video flushAndRemoveImage];
     }
-    [_video flushAndRemoveImage];
-    _video=nil;
+    _content=nil;
     _paper=nil;
     _clip=nil;
     [_panel close];

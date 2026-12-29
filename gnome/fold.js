@@ -41,13 +41,56 @@ export function scaled(f, k) {
     return {...f, depth: f.depth * k, r: f.r * k, back: f.back * k};
 }
 
-export function hit(f, w, h, x, y, onSource) {
+export function resize(profile, w, h, grabDepth, dx, dy) {
+    const {nx, ny} = profile;
+    const extent = Math.abs(nx) * w + Math.abs(ny) * h;
+    const min = Math.min(12, extent * 0.1, grabDepth);
+    const depth = Math.max(min, Math.min(Math.max(grabDepth, extent - min), grabDepth + dx * nx + dy * ny));
+    return {...scaled(profile, Math.min(1, depth / profile.depth)), depth};
+}
+
+// Only the topmost visible windows need live clones. Retain their stacking
+// order and let the compositor clip each clone to its window frame.
+export function visibleLayers(frame, layers, first) {
+    let gaps = [frame];
+    const visible = [];
+    for (let i = first; i < layers.length && gaps.length; ++i) {
+        const layer = layers[i];
+        const b = layer.bounds;
+        const next = [];
+        let found = false;
+        const add = (x, y, width, height) => {
+            if (width > 0 && height > 0)
+                next.push({x, y, width, height});
+        };
+        for (const g of gaps) {
+            const x = Math.max(b.x, g.x), y = Math.max(b.y, g.y);
+            const right = Math.min(b.x + b.width, g.x + g.width);
+            const bottom = Math.min(b.y + b.height, g.y + g.height);
+            if (x >= right || y >= bottom) {
+                next.push(g);
+                continue;
+            }
+            found = true;
+            add(g.x, g.y, g.width, y - g.y);
+            add(g.x, bottom, g.width, g.y + g.height - bottom);
+            add(g.x, y, x - g.x, bottom - y);
+            add(right, y, g.x + g.width - right, bottom - y);
+        }
+        if (found)
+            visible.push(layer);
+        gaps = next;
+    }
+    return visible;
+}
+
+export function hit(f, w, h, x, y, paperOnly = false) {
     if (x < 0 || y < 0 || x >= w || y >= h || !f.depth)
         return false;
     const t = (x - f.ox) * f.nx + (y - f.oy) * f.ny - f.depth;
     const shadow = Math.min(42, 2.2 * f.r, 0.65 * f.depth);
     if (t < 0)
-        return onSource || t > -shadow;
+        return !paperOnly;
     if (t >= f.back + shadow)
         return false;
     const s = Math.min(t, f.back);
@@ -55,5 +98,5 @@ export function hit(f, w, h, x, y, onSource) {
         Math.PI * f.r + (s - f.r) * (f.depth - (Math.PI - 1) * f.r) / Math.max(0.001, f.back - f.r);
     const a = x - f.nx * (t + arc - f.r);
     const b = y - f.ny * (t + arc - f.r);
-    return Math.min(a, b, w - a, h - b) >= -shadow;
+    return Math.min(a, b, w - a, h - b, f.back - t) >= (paperOnly ? 0 : -shadow);
 }

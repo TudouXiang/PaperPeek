@@ -3,7 +3,7 @@
   "name": "PaperPeek",
   "description": "按住 Ctrl+Alt+P 掀开前台窗口的一角。中键或双指横滑固定，滚动切层，Esc 恢复。",
   "shell-version": ["48"],
-  "version": 3,
+  "version": 4,
   "url": "https://github.com/TudouXiang/PaperPeek",
   "settings-schema": "org.gnome.shell.extensions.paperpeek"
 }

@@ -34,7 +34,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxcomposite-dev libxrender-dev libxext-dev libxtst-dev xvfb xauth x11-xserver-utils
+          sudo apt-get install -y libx11-dev libxcomposite-dev libxdamage-dev libxrender-dev libxext-dev libxtst-dev xvfb xauth x11-xserver-utils
       - name: Configure
         shell: bash
         run: |
@@ -68,19 +68,24 @@ jobs:
           lipo "$app/Contents/MacOS/PaperPeek" -verify_arch arm64 x86_64
           codesign --verify --strict "$app"
           "$app/Contents/MacOS/PaperPeek" --self-check
-      - name: Compare preview 1 on the same virtual desktop
+      - name: Compare preview 6 and this build on the same virtual desktop
         if: runner.os == 'Windows' && github.repository == 'TudouXiang/PaperPeek' && github.event_name == 'push' && contains(github.event.head_commit.message, '[compare-windows]')
         shell: pwsh
         run: |
-          $url='https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.1/PaperPeek-windows-x64.zip'
-          Invoke-WebRequest -Uri $url -OutFile build/first.zip -TimeoutSec 45
-          if ((Get-FileHash build/first.zip).Hash -ne 'a7ac19703a60a7ac2190d2d04e5bab34e6bd1c94cad08308a458d796e425acbc') {
+          $url='https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.6/PaperPeek-windows-x64.zip'
+          Invoke-WebRequest -Uri $url -OutFile build/previous.zip -TimeoutSec 45 -MaximumRetryCount 2
+          if ((Get-FileHash build/previous.zip).Hash -ne 'e0a738279412853b900d09e5f6bfc1fed750a44f455baa506083f3b6eba41878') {
             throw 'Unexpected preview build'
           }
-          Expand-Archive build/first.zip -DestinationPath build/first
-          Copy-Item build/Release/input_tests.exe build/first/PaperPeek/
-          & ./build/first/PaperPeek/input_tests.exe --preview-1 | Tee-Object -FilePath build/baseline.txt
-          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          Expand-Archive build/previous.zip -DestinationPath build/previous
+          Copy-Item build/Release/input_tests.exe build/previous/PaperPeek/
+          # The shared suite runs identically in both directories. The new
+          # resize gesture is exercised separately by windows.input above.
+          foreach ($version in 'previous/PaperPeek','Release','Release','previous/PaperPeek') {
+            $version | Tee-Object -FilePath build/baseline.txt -Append
+            & "./build/$version/input_tests.exe" --preview-6 | Tee-Object -FilePath build/baseline.txt -Append
+            if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          }
       - name: Keep baseline measurements
         if: runner.os == 'Windows' && hashFiles('build/baseline.txt') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

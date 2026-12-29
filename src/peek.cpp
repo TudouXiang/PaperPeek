@@ -4,17 +4,38 @@
 
 namespace peek {
 
-std::vector<Surface> layers(Rect front, Point pointer, const std::vector<Surface>& stack) {
-    std::vector<Surface> under, overlapping;
+std::vector<Surface> layers(Rect front, const std::vector<Surface>& stack) {
+    std::vector<Surface> overlapping;
     for(auto w : stack) {
         if(!w.id || intersect(front, w.bounds).empty()) continue;
         if(w.blocked) break;
         overlapping.push_back(w);
-        if(w.bounds.contains(pointer)) under.push_back(w);
     }
-    // A corner drag can begin over bare desktop. Offer overlapping windows
-    // there, without moving the source or stretching it to meet the cursor.
-    return under.empty() ? overlapping : under;
+    return overlapping;
+}
+
+std::vector<Piece> compose(Rect front,const std::vector<Surface>& stack,size_t first) {
+    std::vector<Rect> gaps{front},next;
+    std::vector<Piece> result;
+    for(size_t i=0;i<stack.size() && !gaps.empty();++i) {
+        const auto& layer=stack[i];
+        if(!layer.id || intersect(front,layer.bounds).empty()) continue;
+        if(layer.blocked) break;
+        if(i<first) continue;
+        next.clear();
+        auto keep=[&](Rect r) {if(!r.empty()) next.push_back(r);};
+        for(auto g:gaps) {
+            auto part=intersect(g,layer.bounds);
+            if(part.empty()) {next.push_back(g);continue;}
+            result.push_back({layer,part});
+            keep({g.x,g.y,g.w,part.y-g.y});
+            keep({g.x,part.bottom(),g.w,g.bottom()-part.bottom()});
+            keep({g.x,part.y,part.x-g.x,part.h});
+            keep({part.right(),part.y,g.right()-part.right(),part.h});
+        }
+        gaps.swap(next);
+    }
+    return result;
 }
 
 std::string Chord::str() const {
@@ -114,7 +135,7 @@ void Session::begin(Rect area, Point pointer, double scale, double now, int retu
     scale_=std::clamp(scale,0.5,6.);
     started_=now;
     duration_=std::clamp(returnMs,150,250);
-    target_=quick(area,pointer,scale_);
+    profile_=target_=quick(area,pointer,scale_);
     current_=target_.scaled(0);
 }
 
@@ -125,21 +146,41 @@ bool Session::press(Point pointer) {
     moved_=false;
     return dragging();
 }
-void Session::move(Point pointer) {
-    if(!held() || !anchor_) return;
-    if(!moved_ && length(pointer-down_)<3*scale_) return;
+bool Session::move(Point pointer) {
+    if(!dragging()) return false;
+    if(!moved_ && length(pointer-down_)<3*scale_) return false;
+    Fold next;
+    if(resizing_) {
+        // Project the displacement onto the existing crease normal. A grab
+        // anywhere on the sheet keeps its offset from the crease.
+        const auto n=profile_.normal;
+        const double extent=std::abs(n.x)*area_.w+std::abs(n.y)*area_.h;
+        const double minDepth=std::min({12.*scale_,extent*.1,grabDepth_});
+        const double depth=std::clamp(grabDepth_+dot(pointer-down_,n),minDepth,
+                                      std::max(grabDepth_,extent-minDepth));
+        // Shrinking temporarily narrows the paper. Keep its original profile
+        // so a later grab can restore the full flap and cylinder radius.
+        next=profile_.scaled(depth/profile_.depth);
+        next.depth=depth;
+    } else profile_=next=drag(area_,*anchor_,pointer,scale_);
     moved_=true;
-    current_=target_=drag(area_,*anchor_,pointer,scale_);
+    if(current_.depth==next.depth && current_.normal.x==next.normal.x &&
+       current_.normal.y==next.normal.y && current_.back==next.back && current_.radius==next.radius)
+        return false;
+    current_=target_=next;
+    return true;
 }
 void Session::lift(double now) {
     if(!dragging()) return;
     anchor_.reset();
+    resizing_=false;
     if(!moved_ || current_.depth<1) dismiss(now);
 }
 bool Session::pin() {
     if(!held() || target_.depth<=0) return false;
     current_=target_;
     anchor_.reset();
+    resizing_=false;
     state_=State::Pinned;
     return true;
 }
@@ -153,6 +194,7 @@ void Session::dismiss(double now) {
     started_=now;
     target_=current_;
     anchor_.reset();
+    resizing_=false;
 }
 void Session::abort() { *this=Session{}; }
 
@@ -168,12 +210,13 @@ bool Session::scroll(int delta, size_t count) {
 }
 
 bool Session::tick(double now) {
-    if(!active() || pinned() || (moved_ && !closing())) return false;
+    if(!active() || pinned() || resizing_) return false;
     bool close=closing();
     double t=std::clamp((now-started_)/(close?double(duration_):108.),0.,1.);
     if(close && t>=1) { abort(); return true; }
     if(!close && current_.depth==target_.depth) return false;
     double fraction=close ? 1.-t*t*(3.-2.*t) : 1.-(1.-t)*(1.-t)*(1.-t);
+    if(current_.depth==target_.depth*fraction) return false;
     current_=target_.scaled(fraction);
     return true;
 }
@@ -182,12 +225,12 @@ Response Session::input(Action action,Point p,bool covered,double now,int delta)
     if(!active()) return {};
     if(action==Action::motion) {
         if(!dragging()) return {};
-        move(p);
-        return {false,true};
+        return {false,move(p)};
     }
     if(action==Action::leftUp && dragging()) {
+        const bool changed=move(p);
         lift(now);
-        return {true,true};
+        return {true,changed || closing()};
     }
     if(action==Action::leftUp || !area_.contains(p)) return {};
     if(closing()) return {covered,false};
@@ -213,7 +256,23 @@ Response Session::input(Action action,Point p,bool covered,double now,int delta)
         if(held()) return {true,pin()};
         return {covered,false};
     }
-    if(action==Action::leftDown && press(p)) return {true,false};
+    if(action==Action::leftDown) {
+        if(press(p)) return {true,false};
+        // Fast clicks can arrive before the opening animation has reached
+        // the trigger point. Anchor those to the intended fully open fold.
+        const bool early=held() && current_.depth!=target_.depth && !covered && target_.revealed(p);
+        if(early) {
+            current_=target_;
+            covered=true;
+        }
+        if(covered && current_.depth>0 && (held() || (current_.ink(p)>>24)==255)) {
+            resizing_=true;
+            down_=p;
+            grabDepth_=current_.depth;
+            moved_=false;
+            return {true,early};
+        }
+    }
     if(!covered) return {};
     dismiss(now);
     return {true,true};

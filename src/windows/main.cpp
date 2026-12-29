@@ -124,15 +124,20 @@ private:
     bool escRegistered_{};
     bool frameQueued_{};
     HANDLE tick_{};
-    bool ticking_{};
+    bool ticking_{},slowTimer_{};
 
-    bool startTimer() {
+    bool startTimer(bool slow=false) {
+        // DWM keeps pinned thumbnails live. Only poll that the foreground
+        // and sources are still valid while no drag or animation is running.
+        slowTimer_=slow;
+        const int period=slow?80:8;
         if(!tick_) tick_=CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
                                                 TIMER_MODIFY_STATE|SYNCHRONIZE);
         LARGE_INTEGER due{};
-        due.QuadPart=-80000; // first tick in 8 ms, only while peeking
-        ticking_=tick_ && SetWaitableTimer(tick_,&due,8,nullptr,nullptr,FALSE);
-        return ticking_ || SetTimer(window_,pulse,10,nullptr);
+        due.QuadPart=-10000LL*period;
+        KillTimer(window_,pulse);
+        ticking_=tick_ && SetWaitableTimer(tick_,&due,period,nullptr,nullptr,FALSE);
+        return ticking_ || SetTimer(window_,pulse,period,nullptr);
     }
 
     // Coalesce mouse packets on the UI queue. Rendering inside WH_MOUSE_LL
@@ -180,7 +185,7 @@ private:
     }
     void begin() {
         if(activity_.active()) {
-            if(activity_.pinned()) activity_.dismiss(now());
+            if(activity_.pinned()) {activity_.dismiss(now());requestFrame();}
             return;
         }
         if(consumed_) return;
@@ -226,7 +231,9 @@ private:
             }
         }
         if(down(VK_ESCAPE)) activity_.dismiss(now());
-        if(!activity_.advance(now(),held(cfg_.chord))) end(false);
+        if(!activity_.advance(now(),activity_.pinned() || held(cfg_.chord))) {end(false);return;}
+        bool slow=activity_.pinned() && !activity_.dragging();
+        if(slow!=slowTimer_ && !startTimer(slow)) end(true);
     }
     bool mouse(UINT message,const MSLLHOOKSTRUCT& e) {
         const Point p{double(e.pt.x),double(e.pt.y)};
@@ -248,10 +255,7 @@ private:
             unsigned bit=message==WM_LBUTTONUP ? 1u : message==WM_RBUTTONUP ? 2u : 4u;
             if(!(consumed_&bit)) return false;
             consumed_&=~bit;
-            if(bit==1) {
-                if(activity_.dragging()) activity_.mouse(Action::motion,p,now());
-                activity_.mouse(Action::leftUp,p,now());
-            }
+            if(bit==1) activity_.mouse(Action::leftUp,p,now());
             if(!consumed_ && !activity_.active())
                 PostMessageW(window_,releaseMessage,0,0);
             requestFrame();
@@ -297,7 +301,7 @@ private:
             if(wp==releaseTimeout && !activity_.active()) end(true);
             return 0;
         case WM_HOTKEY:
-            if(wp==cancelId) activity_.dismiss(now());
+            if(wp==cancelId) {activity_.dismiss(now());requestFrame();}
             else if(int(wp)==shortcut_.id()) begin();
             return 0;
         case trayMessage:

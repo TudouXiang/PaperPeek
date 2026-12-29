@@ -185,7 +185,7 @@ private:
     bool pointerGrab_{},escGrab_{},dirty_{};
     unsigned buttons_{};
     double buttonCheckAt_{};
-    double due_{},checkAt_{};
+    double due_{},checkAt_{},nextFrame_{};
     std::vector<Surface> stack_;
     Rect area_{};
 
@@ -275,10 +275,21 @@ private:
         }
         return false;
     }
+    bool showLayer(size_t index) {
+        auto pieces=compose(area_,stack_,index);
+        Window previous=None;
+        for(const auto& piece:pieces) {
+            if(piece.source.id!=previous && excluded(piece.source.id)) return false;
+            previous=piece.source.id;
+        }
+        if(bounds(d_,front_)!=area_ || !view_.open(front_,pieces)) return false;
+        source_=stack_[index].id;
+        return true;
+    }
     void start(Point p) {
         if(buttons_) return;
         if(session_.active()) {
-            if(session_.pinned()) session_.dismiss(now());
+            if(session_.pinned()) {session_.dismiss(now());due_=0;}
             return;
         }
         finish();
@@ -300,10 +311,9 @@ private:
             if(blocked) break;
         }
         if(!front_) return;
-        stack_=layers(area_,p,visible);
+        stack_=layers(area_,visible);
         if(stack_.empty()) {finish();return;}
-        source_=stack_.front().id;
-        if(!view_.open(front_,source_)) {finish();return;}
+        if(!showLayer(0)) {finish();return;}
         if(!(escGrab_=keys_.get(esc_))) {finish();return;}
         if(!grabPointer()) {finish();return;}
         double scale=1.;
@@ -353,22 +363,26 @@ private:
     }
     void frame(double t) {
         if(t>=checkAt_) {
-            if(!view_.valid() || !focused(front_) || excluded(source_) || excluded(front_)) {finish();return;}
+            if(!view_.valid([this](Window w){return excluded(w);}) || !focused(front_)) {finish();return;}
             checkAt_=t+80.;
         }
         if(session_.tick(t)) dirty_=true;
         if(!session_.active()) {finish();return;}
         auto next=stack_[session_.index()].id;
         if(next!=source_) {
-            if(excluded(next) || !view_.open(front_,next)) {finish();return;}
-            source_=next;
+            if(!showLayer(session_.index())) {finish();return;}
             dirty_=true;
         }
         if(!(dirty_?view_.paint(session_.fold()):view_.refresh())) {finish();return;}
         dirty_=false;
-        due_=t+1000./60.;
+        nextFrame_=t+1000./60.;
+        due_=session_.animating() || !view_.watchesChanges()?nextFrame_:checkAt_;
     }
     void event(const XEvent& e) {
+        if(view_.window() && view_.event(e)) {
+            due_=std::min(due_,nextFrame_);
+            return;
+        }
         if(e.type==ButtonPress || e.type==ButtonRelease) {
             unsigned b=e.xbutton.button;
             if(b>=1 && b<=7) {
@@ -386,7 +400,7 @@ private:
         if(e.type==KeyPress) {
             if(int(e.xkey.keycode)==trigger_.code)
                 start({double(e.xkey.x_root),double(e.xkey.y_root)});
-            else if(int(e.xkey.keycode)==esc_.code) session_.dismiss(now());
+            else if(int(e.xkey.keycode)==esc_.code) {session_.dismiss(now());due_=0;}
             return;
         }
         if(!session_.active()) return;
@@ -397,11 +411,11 @@ private:
                 (settings_.chord.alt && (code==XK_Alt_L || code==XK_Alt_R)) ||
                 (settings_.chord.shift && (code==XK_Shift_L || code==XK_Shift_R))) {
                 session_.release(now());
+                due_=0;
                 releasePointer();
             }
         } else if(e.type==MotionNotify && session_.dragging()) {
-            session_.move({double(e.xmotion.x_root),double(e.xmotion.y_root)});
-            dirty_=true;
+            dirty_|=session_.move({double(e.xmotion.x_root),double(e.xmotion.y_root)});
         } else if(e.type==ButtonPress || e.type==ButtonRelease) {
             unsigned b=e.xbutton.button;
             bool press=e.type==ButtonPress;
@@ -409,7 +423,7 @@ private:
             if(b>7) return;
             Point p{double(e.xbutton.x_root),double(e.xbutton.y_root)};
             bool covered=e.xbutton.window==view_.window() ||
-                (session_.fold().revealed(p) && stack_[session_.index()].bounds.contains(p)) ||
+                session_.fold().revealed(p) ||
                 (session_.fold().ink(p)>>24)!=0;
             Action action=!press?Action::leftUp:b==1?Action::leftDown:
                          b==2?Action::middleDown:b==3?Action::rightDown:

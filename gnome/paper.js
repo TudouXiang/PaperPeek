@@ -5,12 +5,11 @@ import Shell from 'gi://Shell';
 const uniforms = `
 uniform vec4 ppFrame;
 uniform vec4 ppFold;
-uniform vec4 ppSource;
 uniform vec4 ppSize;
 `;
 
-// Coordinate and color calculations match the native material. The window
-// clone remains live and contributes pixels only inside the revealed shape.
+// The window clones remain live, clipped to the revealed shape. Fill gaps
+// underneath them without sampling any pixels from the foreground window.
 const fragment = `
 vec2 p = cogl_tex_coord0_in.st * ppSize.xy;
 vec2 n = ppFrame.zw;
@@ -18,14 +17,14 @@ float t = dot(p - ppFrame.xy, n) - ppFold.x;
 float r = max(0.001, ppFold.y);
 float back = ppFold.z;
 float blur = max(0.001, min(42., min(2.2 * r, ppFold.x * 0.65)));
-bool source = p.x >= ppSource.x && p.y >= ppSource.y && p.x < ppSource.z && p.y < ppSource.w;
 vec4 shade = vec4(0.067, 0.106, 0.169, 1.);
 if (ppFold.x < 0.01 || t >= back + blur) {
     cogl_color_out = vec4(0.);
 } else if (t < 0.) {
     float k = clamp(1. + t / blur, 0., 1.);
     float a = k * k * (0.32 + 0.18 * k);
-    cogl_color_out = mix(source ? cogl_color_out : vec4(0.), shade, a);
+    vec4 background = vec4(0.141, 0.157, 0.188, 1.);
+    cogl_color_out = mix(cogl_color_out + background * (1. - cogl_color_out.a), shade, a);
 } else {
     float s = min(t, back);
     float u = clamp(s / r, 0., 1.);
@@ -54,14 +53,11 @@ export const PaperEffect = GObject.registerClass(class PaperPeekEffect extends S
         this.add_glsl_snippet(Cogl.SnippetHook.FRAGMENT, uniforms, fragment, false);
     }
 
-    update(f, frame, source) {
+    update(f, frame) {
         const set = (name, values) => this.set_uniform_float(this.get_uniform_location(name), 4, values);
         set('ppFrame', [f.ox, f.oy, f.nx, f.ny]);
         set('ppFold', [f.depth, f.r, f.back, 0]);
         set('ppSize', [frame.width, frame.height, 0, 0]);
-        const x = source.x - frame.x;
-        const y = source.y - frame.y;
-        set('ppSource', [x, y, x + source.width, y + source.height]);
         this.queue_repaint();
     }
 });

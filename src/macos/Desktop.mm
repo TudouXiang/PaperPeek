@@ -8,17 +8,15 @@ Response Buttons::press(Session& session,Action action,Point p,bool hit,double t
         consumed_|=action==Action::leftDown?1u:action==Action::rightDown?2u:4u;
     return response;
 }
-bool Buttons::release(Session& session,CGEventType type,double t) {
+Response Buttons::release(Session& session,CGEventType type,Point p,double t) {
     const unsigned bit=type==kCGEventLeftMouseUp?1u:type==kCGEventRightMouseUp?2u:4u;
-    if(!(consumed_&bit)) return false;
+    if(!(consumed_&bit)) return {};
     consumed_&=~bit;
-    if(bit==1u) session.lift(t);
-    return true;
+    return {true,bit==1u && session.input(Action::leftUp,p,false,t).repaint};
 }
-bool Buttons::drag(Session& session,Point p) {
-    if(!(consumed_&1u)) return false;
-    session.move(p);
-    return true;
+Response Buttons::drag(Session& session,Point p) {
+    if(!(consumed_&1u)) return {};
+    return {true,session.move(p)};
 }
 
 std::optional<UInt32> keyCode(const Chord& c) {
@@ -46,21 +44,31 @@ std::optional<Selection> select(const std::vector<Entry>& list,pid_t app,Point p
     auto first=std::find_if(list.begin(),list.end(),[&](const Entry& e){return e.bounds.contains(p);});
     if(first==list.end() || first->blocked || first->pid!=app || !app) return {};
     Selection chosen{*first,{},p};
-    std::vector<Entry> overlap;
     for(auto i=first+1;i!=list.end();++i) {
         if(intersect(first->bounds,i->bounds).empty()) continue;
         if(i->blocked) break;
-        overlap.push_back(*i);
-        if(i->bounds.contains(p)) chosen.below.push_back(*i);
+        chosen.below.push_back(*i);
     }
-    if(chosen.below.empty()) chosen.below=std::move(overlap);
     if(chosen.below.empty()) return {};
     return chosen;
+}
+std::vector<Entry> visible(const Selection& chosen,size_t index) {
+    std::vector<Surface> stack;
+    stack.reserve(chosen.below.size());
+    for(auto& e:chosen.below) stack.push_back({e.id,e.bounds,e.blocked});
+    std::vector<Entry> result;
+    for(const auto& piece:compose(chosen.front.bounds,stack,index)) {
+        if(!result.empty() && result.back().id==piece.source.id) continue;
+        while(index<chosen.below.size() && chosen.below[index].id!=piece.source.id) ++index;
+        if(index==chosen.below.size()) return {};
+        result.push_back(chosen.below[index]);
+    }
+    return result;
 }
 bool valid(const Selection& chosen,size_t index,const std::vector<Entry>& list,pid_t app) {
     auto next=select(list,app,chosen.point);
     return next && index<chosen.below.size() && index<next->below.size() &&
-           next->front==chosen.front && next->below[index]==chosen.below[index];
+           next->front==chosen.front && visible(*next,index)==visible(chosen,index);
 }
 
 std::vector<Entry> windows(const Settings& settings) {

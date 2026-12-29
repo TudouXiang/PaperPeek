@@ -12,9 +12,17 @@ struct Surface {
     bool blocked{};
 };
 
+struct Piece {
+    Surface source;
+    Rect bounds;
+};
+
 // Front-to-back order. An excluded or protected surface is a barrier, never
 // a hint to search behind it.
-std::vector<Surface> layers(Rect front, Point pointer, const std::vector<Surface>& stack);
+std::vector<Surface> layers(Rect front, const std::vector<Surface>& stack);
+// Return the disjoint visible pieces of the stack after peeling 'first'
+// complete windows. Bounds remain in desktop coordinates for source cropping.
+std::vector<Piece> compose(Rect front, const std::vector<Surface>& stack, size_t first);
 
 struct Chord {
     bool ctrl{}, alt{}, shift{};
@@ -44,11 +52,12 @@ public:
     bool pinned() const { return state_==State::Pinned; }
     bool held() const { return state_==State::Held; }
     bool closing() const { return state_==State::Closing; }
-    bool dragging() const { return anchor_.has_value(); }
+    bool dragging() const { return anchor_.has_value() || resizing_; }
+    bool animating() const {return closing() || (held() && !resizing_ && current_.depth!=target_.depth);}
     const Fold& fold() const { return current_; }
     size_t index() const { return index_; }
     bool press(Point pointer);
-    void move(Point pointer);
+    bool move(Point pointer);
     void lift(double now);
     bool pin();
     void release(double now);
@@ -64,7 +73,9 @@ private:
     Rect area_{};
     std::optional<Point> anchor_;
     Point down_{};
-    bool moved_{};
+    Fold profile_{};
+    double grabDepth_{};
+    bool moved_{},resizing_{};
     int remainder_{}, duration_{200};
     int horizontal_{};
     double lastHorizontal_{};

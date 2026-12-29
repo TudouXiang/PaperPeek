@@ -91,8 +91,14 @@ struct Fold {
             if (dx<=0) return {};
         } else {
             double edge = std::clamp(origin.x + dx/normal.x - 0.5, double(l)-1., double(r));
-            if(normal.x>0) r=std::min(r,int(std::ceil(edge)));
-            else l=std::max(l,int(std::floor(edge))+1);
+            // Division can put a point exactly on the crease a few ulps
+            // to either side. Test the nearest pixel using ink()'s dot
+            // product and strict inequality, including for reversed spans.
+            const int nearPixel=int(std::floor(edge+0.5));
+            const bool inside=along({nearPixel+0.5,y+0.5})-depth<extra;
+            const int boundary=std::clamp(nearPixel+int(inside==(normal.x>0)),l,r);
+            if(normal.x>0) r=boundary;
+            else l=boundary;
         }
         return {l,r};
     }

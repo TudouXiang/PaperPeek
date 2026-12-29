@@ -9,7 +9,7 @@ export default class PaperPeekPreferences extends ExtensionPreferences {
         const page = new Adw.PreferencesPage({title: 'PaperPeek', icon_name: 'preferences-system-symbolic'});
         const keys = new Adw.PreferencesGroup({
             title: '窗口掀角',
-            description: '按住快捷键查看，左键拖动任意一角。按中键或在预览上双指横滑固定，松开快捷键后继续输入。滚动切层，按 Esc 或再次横滑恢复。',
+            description: '按住快捷键，左键拖动卷边或预览区可调整范围，也可从四角掀开。中键或双指横滑固定后，可继续输入或拖动纸背。滚动翻层，按 Esc 收起。',
         });
         const row = new Adw.ActionRow({title: '触发快捷键', subtitle: '使用 Ctrl 或 Alt 搭配字母、数字或功能键。'});
         const edit = new Gtk.Button({valign: Gtk.Align.CENTER});

@@ -34,26 +34,37 @@ public:
     Overlay(const Overlay&)=delete;
     ~Overlay() { close(); }
     bool open(HWND front, HWND source, Rect area);
-    bool paint(const Fold& fold);
+    bool open(HWND front, const std::vector<Piece>& pieces, Rect area);
+    bool paint(const Fold& fold,bool pinned=false);
     bool valid() const;
     void close();
     bool owns(HWND h) const { return h && (h==page_ || h==view_); }
     bool hit(Point p,const Fold& fold) const;
 private:
-    bool paintPage(const Fold& fold);
+    bool preparePage(Rect band);
+    bool updateView(const Fold& fold);
+    bool showPage(Rect band);
     void freeBitmap();
-    HWND front_{},source_{},view_{},page_{};
-    DWORD sourcePid_{},frontPid_{};
-    std::vector<HTHUMBNAIL> thumbs_;
-    size_t visibleCount_{};
-    Rect frame_{};
-    SIZE sourceSize_{};
+    struct Source {
+        HWND hwnd{};
+        DWORD pid{};
+        Rect bounds{},frame{};
+        SIZE size{};
+        std::vector<Rect> parts,tiles,previous;
+        std::vector<HTHUMBNAIL> thumbs;
+    };
+    bool update(Source& source,const std::vector<Rect>& strips);
+    HWND front_{},view_{},page_{};
+    HCURSOR pageCursor_{},viewCursor_{};
+    DWORD frontPid_{};
+    std::vector<Source> sources_;
+    std::vector<Rect> region_;
     HDC mem_{};
     HBITMAP bmp_{};
     HGDIOBJ original_{};
     uint32_t* bits_{};
     int stride_{},height_{};
-    Rect frontBounds_{},sourceBounds_{},overlap_{};
+    Rect frontBounds_{},area_{};
 };
 class Activity {
 public:

@@ -6,7 +6,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {corner, drag, hit, quick, scaled, validShortcut} from './fold.js';
+import {corner, drag, hit, quick, resize, scaled, validShortcut, visibleLayers} from './fold.js';
 import {PaperEffect} from './paper.js';
 
 const E = Clutter.EventType;
@@ -29,7 +29,7 @@ const Surface = GObject.registerClass(class PaperPeekSurface extends St.Widget {
         this.queue_relayout();
     }
 
-    restrict(fold, frame, source) {
+    restrict(fold, frame) {
         const {width, height} = frame;
         const boxes = [];
         let last;
@@ -54,18 +54,7 @@ const Surface = GObject.registerClass(class PaperPeekSurface extends St.Widget {
         };
         for (let y = 0; y < height; y++) {
             let [l, end] = interval(y, back + shadow);
-            const [a, b] = interval(y, -shadow);
-            if (a < b) {
-                if (nx >= 0)
-                    l = Math.max(l, b - 1);
-                else
-                    end = Math.min(end, a + 1);
-            }
-            if (frame.y + y >= source.y && frame.y + y < source.y + source.height) {
-                const [start, finish] = interval(y, 0);
-                add(Math.max(start, source.x - frame.x), Math.min(finish, source.x + source.width - frame.x), y);
-            }
-            const ink = x => hit(fold, width, height, x + 0.5, y + 0.5, false);
+            const ink = x => hit(fold, width, height, x + 0.5, y + 0.5);
             while (l < end && !ink(l))
                 l++;
             while (l < end && !ink(end - 1))
@@ -211,8 +200,7 @@ export default class PaperPeek extends Extension {
         if (!this._escape)
             return;
         Main.wm.allowKeybinding(Meta.external_binding_name_for_action(this._escape), Shell.ActionMode.NORMAL);
-        const under = layers.filter(layer => within(layer.bounds, x, y));
-        this._layers = under.length ? under : layers;
+        this._layers = layers;
         this._index = 0;
         this._front = front;
         this._frame = frame;
@@ -221,12 +209,12 @@ export default class PaperPeek extends Extension {
         this._swiped = false;
         this._consumed = new Set();
         this._pinned = this._closing = false;
-        this._anchor = null;
+        this._grab = null;
         this._view = new Surface({reactive: true, clip_to_allocation: true,
             x: frame.x, y: frame.y, width: frame.width, height: frame.height});
         this._effect = new PaperEffect();
         this._view.add_effect(this._effect);
-        this._fold = quick(frame.width, frame.height, x - frame.x, y - frame.y);
+        this._profile = this._fold = quick(frame.width, frame.height, x - frame.x, y - frame.y);
         if (!this._select(0))
             return;
         Main.uiGroup.add_child(this._view);
@@ -259,39 +247,46 @@ export default class PaperPeek extends Extension {
         this._animate(false);
     }
 
-    _valid() {
-        const layer = this._layers[this._index];
-        return this._front === global.display.focus_window && !Main.overview.visible &&
-            !Main.sessionMode.isLocked && this._front.showing_on_its_workspace() &&
-            !this._excluded(this._front) && !this._excluded(layer.window) &&
-            same(this._front.get_frame_rect(), this._frame) && layer.window.get_compositor_private() &&
+    _validLayer(layer) {
+        const actor = layer.window.get_compositor_private();
+        return actor && !actor.is_destroyed() && !this._excluded(layer.window) &&
             layer.window.showing_on_its_workspace() && !layer.window.minimized &&
             same(layer.window.get_frame_rect(), layer.bounds);
     }
 
+    _valid() {
+        return this._front === global.display.focus_window && !Main.overview.visible &&
+            !Main.sessionMode.isLocked && this._front.showing_on_its_workspace() &&
+            !this._excluded(this._front) && same(this._front.get_frame_rect(), this._frame) &&
+            this._visible.every(layer => this._validLayer(layer));
+    }
+
     _select(index) {
-        const layer = this._layers[index];
-        const actor = layer.window.get_compositor_private();
-        if (!actor || actor.is_destroyed() || !layer.window.showing_on_its_workspace() ||
-            !same(layer.window.get_frame_rect(), layer.bounds) || this._excluded(layer.window)) {
+        this._visible = visibleLayers(this._frame, this._layers, index);
+        if (!this._visible.length || !this._visible.every(layer => this._validLayer(layer))) {
             this._stop();
             return false;
         }
-        this._clone?.destroy();
+        this._view.destroy_all_children();
         this._index = index;
-        this._clone = new Clutter.Clone({source: actor, reactive: false});
-        this._clone.set_position(actor.x - this._frame.x, actor.y - this._frame.y);
-        this._clone.set_size(actor.width, actor.height);
-        this._view.add_child(this._clone);
+        for (let i = this._visible.length - 1; i >= 0; --i) {
+            const {window, bounds} = this._visible[i];
+            const actor = window.get_compositor_private();
+            const clone = new Clutter.Clone({source: actor, reactive: false});
+            clone.set_position(actor.x - this._frame.x, actor.y - this._frame.y);
+            clone.set_size(actor.width, actor.height);
+            clone.set_clip(bounds.x - actor.x, bounds.y - actor.y, bounds.width, bounds.height);
+            this._view.add_child(clone);
+        }
         this._draw(this._fold);
         if (this._pinned && !this._consumed.size)
-            this._view.restrict(this._fold, this._frame, layer.bounds);
+            this._view.restrict(this._fold, this._frame);
         return true;
     }
 
     _draw(fold) {
         this._fold = fold;
-        this._effect.update(fold, this._frame, this._layers[this._index].bounds);
+        this._effect.update(fold, this._frame);
     }
 
     _animate(close) {
@@ -324,14 +319,14 @@ export default class PaperPeek extends Extension {
 
     _pin() {
         this._pinned = true;
-        this._anchor = null;
+        this._grab = null;
         if (this._opening) {
             this._timeline?.stop();
             this._draw(this._opening);
             this._timeline = this._opening = null;
         }
         if (!this._consumed.size)
-            this._view.restrict(this._fold, this._frame, this._layers[this._index].bounds);
+            this._view.restrict(this._fold, this._frame);
     }
 
     _horizontalScroll(amount) {
@@ -341,7 +336,7 @@ export default class PaperPeek extends Extension {
             this._horizontal = 0;
         }
         this._lastHorizontal = now;
-        if (this._swiped || this._anchor)
+        if (this._swiped || this._grab)
             return;
         this._horizontal += amount;
         if (Math.abs(this._horizontal) < 1)
@@ -351,6 +346,23 @@ export default class PaperPeek extends Extension {
             this._close();
         else
             this._pin();
+    }
+
+    _move(event) {
+        const [gx, gy] = event.get_coords();
+        const {x, y, width, height} = this._frame;
+        const g = this._grab;
+        const dx = gx - g.x, dy = gy - g.y;
+        if (!g.moved && Math.hypot(dx, dy) < 3)
+            return;
+        g.moved = true;
+        this._timeline?.stop();
+        this._timeline = this._opening = null;
+        if (g.anchor)
+            this._profile = drag(width, height, g.anchor, gx - x, gy - y);
+        const next = g.anchor ? this._profile : resize(this._profile, width, height, g.depth, dx, dy);
+        if (next.depth !== this._fold.depth || next.nx !== this._fold.nx || next.ny !== this._fold.ny)
+            this._draw(next);
     }
 
     _event(event) {
@@ -364,13 +376,16 @@ export default class PaperPeek extends Extension {
             if (this._pending) {
                 if (!this._consumed.size)
                     this._stop();
-            } else if (b === 1 && this._anchor) {
-                this._anchor = null;
-                if (!this._moved || this._fold.depth < 1)
-                    this._close();
-            } else if (this._pinned && !this._closing && !this._consumed.size) {
-                this._view.restrict(this._fold, this._frame, this._layers[this._index].bounds);
+                return stop;
             }
+            if (b === 1 && this._grab) {
+                this._move(event);
+                if (!this._grab.moved || this._fold.depth < 1)
+                    this._close();
+                this._grab = null;
+            }
+            if (this._pinned && !this._closing && !this._consumed.size)
+                this._view.restrict(this._fold, this._frame);
             return stop;
         }
         if (this._pending)
@@ -389,20 +404,14 @@ export default class PaperPeek extends Extension {
         const {width, height} = this._frame;
         const x = gx - this._frame.x, y = gy - this._frame.y;
         if (type === E.MOTION) {
-            if (!this._anchor)
+            if (!this._grab)
                 return pass;
-            if (Math.hypot(x - this._down[0], y - this._down[1]) >= 3 || this._moved) {
-                this._moved = true;
-                this._timeline?.stop();
-                this._timeline = this._opening = null;
-                this._draw(drag(width, height, this._anchor, x, y));
-            }
+            this._move(event);
             return stop;
         }
         if (!within(this._frame, gx, gy))
             return pass;
-        const inside = within(this._layers[this._index].bounds, gx, gy);
-        const covered = hit(this._fold, width, height, x, y, inside);
+        const covered = hit(this._fold, width, height, x, y);
         if (this._closing) {
             if (covered && type === E.BUTTON_PRESS) {
                 this._consumed.add(event.get_button());
@@ -433,12 +442,20 @@ export default class PaperPeek extends Extension {
             return stop;
         }
         const b = event.get_button();
+        const anchor = !this._pinned && corner(width, height, x, y);
+        const early = b === 1 && !anchor && !covered && this._opening &&
+            hit(this._opening, width, height, x, y);
         if (b === 2 && !this._pinned) {
             this._pin();
-        } else if (b === 1 && !this._pinned && corner(width, height, x, y)) {
-            this._anchor = corner(width, height, x, y);
-            this._down = [x, y];
-            this._moved = false;
+        } else if (b === 1 && (anchor || early ||
+            (covered && (!this._pinned || hit(this._fold, width, height, x, y, true))))) {
+            if (!anchor) {
+                if (early)
+                    this._draw(this._opening);
+                this._timeline?.stop();
+                this._timeline = this._opening = null;
+            }
+            this._grab = {anchor, x: gx, y: gy, depth: this._fold.depth, moved: false};
         } else if (covered) {
             this._close();
         } else {
@@ -453,7 +470,7 @@ export default class PaperPeek extends Extension {
         if (!this._view || this._closing)
             return;
         this._closing = true;
-        this._anchor = null;
+        this._grab = null;
         this._animate(true);
     }
 
@@ -475,7 +492,7 @@ export default class PaperPeek extends Extension {
         // no reactive actor left under the pointer. Remove all preview data
         // immediately, keeping only an empty actor until button release.
         if (finishClick && this._consumed?.size) {
-            this._clone?.destroy();
+            this._view.destroy_all_children();
             this._view.clear_effects();
             this._guard = this._view;
             this._guard.set_position(0, 0);
@@ -496,8 +513,8 @@ export default class PaperPeek extends Extension {
             this._capture = 0;
             this._consumed?.clear();
         }
-        this._view = this._clone = this._front = this._effect = null;
-        this._layers = this._anchor = this._frame = this._fold = null;
+        this._view = this._visible = this._front = this._effect = null;
+        this._layers = this._grab = this._frame = this._fold = this._profile = null;
     }
 
     disable() {

@@ -20,39 +20,58 @@ Rect bounds(Display* d,Window w) {
     return {x,y,a.width,a.height};
 }
 
-View::View(Display* display):d_(display),root_(DefaultRootWindow(display)) {}
+View::View(Display* display):d_(display),root_(DefaultRootWindow(display)) {
+#ifdef PAPERPEEK_XDAMAGE
+    int event=0,error=0,major=0,minor=0;
+    if(XDamageQueryExtension(d_,&event,&error) && XDamageQueryVersion(d_,&major,&minor))
+        damageEvent_=event+XDamageNotify;
+#endif
+}
 
-bool View::mapSource() {
+bool View::mapSource(Source& s) {
     XWindowAttributes a{};
-    if(!XGetWindowAttributes(d_,source_,&a)) return false;
+    if(!XGetWindowAttributes(d_,s.window,&a)) return false;
     auto format=XRenderFindVisualFormat(d_,a.visual);
     if(!format) return false;
     // With a compositor the backing pixmap may exist already. Otherwise ask
     // XComposite for automatic redirection and undo our request at close.
-    stream_=XCompositeNameWindowPixmap(d_,source_);
+    s.stream=XCompositeNameWindowPixmap(d_,s.window);
     if(!sync(d_)) {
-        stream_=None;
-        XCompositeRedirectWindow(d_,source_,CompositeRedirectAutomatic);
+        s.stream=None;
+        XCompositeRedirectWindow(d_,s.window,CompositeRedirectAutomatic);
         if(!sync(d_)) return false;
-        redirected_=true;
-        stream_=XCompositeNameWindowPixmap(d_,source_);
-        if(!sync(d_)) {stream_=None;return false;}
+        s.redirected=true;
+        s.stream=XCompositeNameWindowPixmap(d_,s.window);
+        if(!sync(d_)) {s.stream=None;return false;}
     }
-    live_=XRenderCreatePicture(d_,stream_,format,0,nullptr);
+    s.live=XRenderCreatePicture(d_,s.stream,format,0,nullptr);
+#ifdef PAPERPEEK_XDAMAGE
+    if(watchesChanges()) s.damage=XDamageCreate(d_,s.window,XDamageReportNonEmpty);
+#endif
     return sync(d_);
 }
 
-bool View::open(Window front,Window source) {
+bool View::open(Window front,const std::vector<Piece>& pieces) {
     close();
     front_=front;
-    source_=source;
     area_=bounds(d_,front);
-    under_=bounds(d_,source);
-    clip_=intersect(area_,under_);
-    if(clip_.empty() || area_.w>32767 || area_.h>32767 ||
-       int64_t(area_.w)*area_.h>32*1024*1024 || !mapSource()) {
+    if(pieces.empty() || area_.empty() || area_.w>32767 || area_.h>32767 ||
+       int64_t(area_.w)*area_.h>32*1024*1024) {
         close();
         return false;
+    }
+    for(const auto& piece:pieces) {
+        const auto& source=piece.source;
+        if(sources_.empty() || sources_.back().window!=source.id) {
+            auto& s=sources_.emplace_back();
+            s.window=source.id;
+            s.bounds=source.bounds;
+            if(source.blocked || bounds(d_,s.window)!=s.bounds || !mapSource(s)) {
+                close();
+                return false;
+            }
+        }
+        sources_.back().parts.push_back(piece.bounds);
     }
 
     int screen=DefaultScreen(d_);
@@ -94,8 +113,23 @@ bool View::open(Window front,Window source) {
     return true;
 }
 
-bool View::valid() const {
-    return window_ && bounds(d_,front_)==area_ && bounds(d_,source_)==under_;
+bool View::valid(const std::function<bool(Window)>& excluded) const {
+    if(!window_ || bounds(d_,front_)!=area_ || excluded(front_)) return false;
+    for(const auto& s:sources_) if(bounds(d_,s.window)!=s.bounds || excluded(s.window)) return false;
+    return true;
+}
+bool View::event(const XEvent& e) {
+    if(e.type==Expose && e.xexpose.window==window_) return invalid_=true;
+#ifdef PAPERPEEK_XDAMAGE
+    if(e.type==damageEvent_) {
+        auto id=reinterpret_cast<const XDamageNotifyEvent&>(e).damage;
+        for(auto& s:sources_) if(s.damage==id) {
+            s.changed=true;
+            return invalid_=true;
+        }
+    }
+#endif
+    return false;
 }
 void View::clearPage() {
     if(paper_) XRenderFreePicture(d_,paper_);
@@ -115,8 +149,8 @@ bool View::upload(const Fold& fold) {
         y0=std::min(y0,y); y1=std::max(y1,y+1);
         mask_.push_back({short(x-area_.x),short(y-area_.y),static_cast<unsigned short>(right-x),1});
     };
-    for(int y=clip_.y; y<clip_.bottom(); ++y) {
-        auto [l,r]=fold.span(clip_,y);
+    for(int y=area_.y; y<area_.bottom(); ++y) {
+        auto [l,r]=fold.span(area_,y);
         span(l,y,r);
     }
     reveal_=mask_;
@@ -176,17 +210,30 @@ bool View::paint(const Fold& fold) {
 }
 
 bool View::refresh() {
-    return !mapped_ || present(false);
+    return !mapped_ || (!invalid_ && watchesChanges()) || present(false);
 }
 
 bool View::present(bool shapeChanged) {
+    // Acknowledge before sampling. Any update during the copy then schedules
+    // another frame, even for a source obscured on the real desktop.
+#ifdef PAPERPEEK_XDAMAGE
+    for(auto& s:sources_) if(s.changed) {
+        XDamageSubtract(d_,s.damage,None,None);
+        s.changed=false;
+    }
+#endif
+    invalid_=false;
     const Rect r=paintRect_;
     XRenderColor clear{};
     XRenderFillRectangle(d_,PictOpSrc,back_,&clear,r.x,r.y,r.w,r.h);
     if(!reveal_.empty()) {
         XRenderSetPictureClipRectangles(d_,back_,0,0,reveal_.data(),int(reveal_.size()));
-        XRenderComposite(d_,PictOpSrc,live_,None,back_,clip_.x-under_.x,clip_.y-under_.y,0,0,
-                         clip_.x-area_.x,clip_.y-area_.y,clip_.w,clip_.h);
+        // Keep gaps and translucent source pixels opaque to the lifted window.
+        XRenderColor background{0x2424,0x2828,0x3030,0xffff};
+        XRenderFillRectangle(d_,PictOpSrc,back_,&background,r.x,r.y,r.w,r.h);
+        for(const auto& s:sources_) for(Rect part:s.parts)
+            XRenderComposite(d_,PictOpOver,s.live,None,back_,part.x-s.bounds.x,part.y-s.bounds.y,0,0,
+                             part.x-area_.x,part.y-area_.y,part.w,part.h);
         XRenderPictureAttributes attrs{};
         attrs.clip_mask=None;
         XRenderChangePicture(d_,back_,CPClipMask,&attrs);
@@ -210,16 +257,22 @@ void View::close() {
     std::vector<uint32_t>().swap(pixels_);
     clearPage();
     if(window_) XDestroyWindow(d_,window_);
-    if(live_) XRenderFreePicture(d_,live_);
-    if(stream_) XFreePixmap(d_,stream_);
-    if(redirected_) XCompositeUnredirectWindow(d_,source_,CompositeRedirectAutomatic);
+    for(auto& s:sources_) {
+#ifdef PAPERPEEK_XDAMAGE
+        if(s.damage) XDamageDestroy(d_,s.damage);
+#endif
+        if(s.live) XRenderFreePicture(d_,s.live);
+        if(s.stream) XFreePixmap(d_,s.stream);
+        if(s.redirected) XCompositeUnredirectWindow(d_,s.window,CompositeRedirectAutomatic);
+    }
+    sources_.clear();
     if(back_) XRenderFreePicture(d_,back_);
     if(frame_) XFreePixmap(d_,frame_);
     if(gc_) XFreeGC(d_,gc_);
     if(map_) XFreeColormap(d_,map_);
     gc_=nullptr;
-    frame_=map_=live_=back_=window_=stream_=front_=source_=None;
-    mapped_=redirected_=argb_=false;
+    frame_=map_=back_=window_=front_=None;
+    invalid_=mapped_=argb_=false;
     sync(d_);
 }
 } // namespace peek::x11

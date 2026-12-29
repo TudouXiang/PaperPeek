@@ -79,11 +79,11 @@ bool Activity::start(HWND front, Point p, const Settings& cfg, double now) {
     if(!area_.contains(p)) return false;
     Scan scan{front,area_,&cfg};
     EnumWindows(Scan::visit,reinterpret_cast<LPARAM>(&scan));
-    stack_=layers(area_,p,scan.stack);
+    stack_=layers(area_,scan.stack);
     if(stack_.empty()) return false;
     front_=front;
     source_=reinterpret_cast<HWND>(stack_.front().id);
-    if(!overlay_.open(front,source_,area_)) { stop(); return false; }
+    if(!overlay_.open(front,compose(area_,stack_,0),area_)) {stop();return false;}
     const double scale=GetDpiForWindow(front)/96.;
     session_.begin(area_,p,scale,now,cfg.restoreMs);
     checkAt_=now+90;
@@ -94,7 +94,7 @@ bool Activity::start(HWND front, Point p, const Settings& cfg, double now) {
 bool Activity::mouse(Action action,Point p,double now,int delta) {
     // Called by the short-lived mouse hook. Do not do DWM work in the hook.
     if(!active()) return false;
-    bool covered=overlay_.hit(p,session_.fold());
+    bool covered=action!=Action::motion && action!=Action::leftUp && overlay_.hit(p,session_.fold());
     auto result=session_.input(action,p,covered,now,delta);
     if(result.consume && action==Action::wheel && session_.scroll(delta,stack_.size()))
         dirty_=true;
@@ -112,11 +112,11 @@ bool Activity::advance(double now,bool keyDown) {
     }
     auto next=reinterpret_cast<HWND>(stack_[session_.index()].id);
     if(source_!=next) {
-        if(!overlay_.open(front_,next,area_)) { stop(); return false; }
+        if(!overlay_.open(front_,compose(area_,stack_,session_.index()),area_)) {stop();return false;}
         source_=next;
         dirty_=true;
     }
-    if(dirty_ && !overlay_.paint(session_.fold())) { stop(); return false; }
+    if(dirty_ && !overlay_.paint(session_.fold(),session_.pinned())) { stop(); return false; }
     dirty_=false;
     return true;
 }

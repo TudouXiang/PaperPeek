@@ -74,6 +74,13 @@ def check():
     if Path('windowed').is_file():
         Path('windowed').unlink()
         windows[2].unmaximize()
+    if Path('small-message').is_file():
+        Path('small-message').unlink()
+        windows[1].unmaximize()
+        windows[1].resize(510, 290)
+    if Path('large-message').is_file():
+        Path('large-message').unlink()
+        windows[1].maximize()
     return True
 
 

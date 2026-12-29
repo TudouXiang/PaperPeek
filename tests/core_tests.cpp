@@ -91,6 +91,19 @@ void lighting() {
 }
 
 void tiles() {
+    // The crease runs exactly through this pixel center. Projection along
+    // the dominant axis must agree with ink() even after rounding.
+    auto seam=drag({-366,-403,681,324},{-366,-403},{-252,-244},2.75);
+    seam.depth=(681*seam.normal.x+324*seam.normal.y)*.51;
+    for(auto t:seam.tiles(seam.area)) {
+        const Point p{205.5,-398.5};
+        CHECK(!t.contains(p) || seam.revealed(p) || (seam.ink(p)>>24)==255);
+    }
+    // A broad opaque flap allows the compositor to merge long neighboring
+    // strips. Keep the number of synchronous DWM property updates bounded.
+    const Rect desktop{0,0,1920,1080};
+    auto broad=drag(desktop,{0,0},{1400,700},1);
+    CHECK(broad.tiles(desktop).size()<=11);
     const Rect source{-1030,85,890,660};
     auto verify = [&](Fold f) {
         std::vector<int> count(source.w*source.h,0);
@@ -117,6 +130,9 @@ void tiles() {
         }
         verify(quick(area,at,1));
     }
+    verify(drag(area,{-1100,80},{-401,779},1));
+    verify(drag(area,{-100,780},{-261,93},2));
+    verify(quick(area,{-606,432},2));
 }
 
 void pin() {
@@ -240,11 +256,11 @@ void privacy() {
     const Rect left{0,0,200,300}, right{200,0,500,300}, full{0,0,700,300};
     const std::vector<Surface> windows{{1,left,false}, {2,right,false},
                                        {3,full,true}, {4,full,false}};
-    const auto stack = layers(full, {400,100}, windows);
-    CHECK(stack.size() == 1 && stack[0].id == 2);
-    CHECK(layers(full, {50,50}, {{1,full,true},{2,full,false}}).empty());
-    CHECK(layers(full, {50,50}, {{1,right,false},{2,{100,100,150,150},false}}).size() == 2);
-    CHECK(layers(full, {50,50}, {{1,{900,10,10,10},false}}).empty());
+    const auto stack = layers(full, windows);
+    CHECK(stack.size()==2 && stack[0].id==1 && stack[1].id==2);
+    CHECK(layers(full, {{1,full,true},{2,full,false}}).empty());
+    CHECK(layers(full, {{1,right,false},{2,{100,100,150,150},false}}).size() == 2);
+    CHECK(layers(full, {{1,{900,10,10,10},false}}).empty());
 }
 
 void repeat() {
@@ -326,6 +342,159 @@ void band() {
     }
 }
 
+void composition() {
+    const Rect screen{-120,40,300,150};
+    const std::vector<Surface> stack{{1,{-180,72,187,83},false},{2,{0,18,80,240},false},
+        {3,{-230,15,500,180},false},{4,screen,false}};
+    for(size_t first=0;first<stack.size();++first) {
+        auto parts=compose(screen,stack,first);
+        CHECK(!parts.empty());
+        for(auto& part:parts) {
+            CHECK(!part.bounds.empty() && part.bounds==intersect(screen,part.bounds));
+            CHECK(part.source.id>=first+1 && part.source.id<=4);
+            CHECK(part.source.bounds==stack[part.source.id-1].bounds);
+        }
+        for(int y=40;y<190;y++) for(int x=-120;x<180;x++) {
+            uintptr_t actual=0;
+            for(auto& part:parts) if(part.bounds.contains({x+.5,y+.5})) {
+                CHECK(!actual); // overlapping thumbnail destinations would bleed through
+                actual=part.source.id;
+            }
+            const uintptr_t expected=first==0 && x<7 && y>=72 && y<155 ? 1 :
+                first<=1 && x>=0 && x<80 ? 2 : first<=2 ? 3 : 4;
+            CHECK(actual==expected);
+        }
+    }
+    const std::vector<Surface> barrier{{1,{-80,60,110,90},false},{2,screen,true},{3,screen,false}};
+    auto safe=compose(screen,barrier,0);
+    CHECK(safe.size()==1 && safe.front().source.id==1);
+    CHECK(compose(screen,barrier,1).empty());
+    CHECK(compose(screen,barrier,2).empty());
+    CHECK(compose(screen,stack,stack.size()).empty());
+}
+
+void resize() {
+    for(Point p:{Point{-970,410},Point{-215,380},Point{-676,189},Point{-610,704}}) {
+        Session s;
+        s.begin(area,p,1,0);
+        CHECK(s.tick(120));
+        const auto original=s.fold();
+        auto n=original.normal;
+        CHECK(s.input(Action::leftDown,p,true,130).consume && s.dragging());
+        CHECK(!s.input(Action::motion,p+n,false,131).repaint);
+        CHECK(s.input(Action::motion,p+n*105,false,145).repaint);
+        CHECK(std::abs(s.fold().depth-original.depth-105)<0.001);
+        CHECK(s.fold().revealed(p+n*110) && !original.revealed(p+n*110));
+        CHECK(s.input(Action::motion,p-n*70,false,151).repaint);
+        CHECK(!s.fold().revealed(p));
+        CHECK(s.input(Action::leftUp,p-n*70,false,165).consume);
+        CHECK(!s.dragging() && !s.tick(170));
+        const auto adjusted=s.fold();
+        CHECK(std::abs(adjusted.depth-original.depth+70)<0.001);
+        CHECK(s.pin());
+        s.release(182);
+        const auto paper=p+n*(adjusted.depth-adjusted.along(p)+6);
+        CHECK((adjusted.ink(paper)>>24)==255);
+        CHECK(s.input(Action::leftDown,paper,true,190).consume && s.dragging());
+        CHECK(s.input(Action::motion,paper+n*200,false,196).repaint);
+        CHECK(s.input(Action::leftUp,paper+n*200,false,208).consume);
+        CHECK(!s.dragging() && s.pinned() && s.fold().revealed(p));
+        CHECK(std::abs(s.fold().back-original.back)<0.001);
+        CHECK(std::abs(s.fold().radius-original.radius)<0.001);
+        CHECK(s.input(Action::leftDown,p,true,211).consume && s.closing());
+        CHECK(s.tick(425) && !s.active());
+    }
+    Session s;
+    s.begin(area,{-910,390},1,0);
+    s.tick(110);
+    CHECK(s.input(Action::leftDown,{-910,390},true,115).consume);
+    CHECK(s.input(Action::leftUp,{-910,390},true,118).consume && s.closing());
+    s.begin(area,{-910,390},1,0);
+    s.tick(110);
+    CHECK(s.input(Action::leftDown,{-910,390},true,115).consume);
+    CHECK(s.input(Action::motion,{4000,590},false,125).repaint);
+    CHECK(s.fold().revealed({-280,490}));
+    CHECK(s.input(Action::motion,{-4000,590},false,135).repaint);
+    CHECK(!s.fold().revealed({-950,390}) && s.fold().depth>0);
+    s.release(140);
+    CHECK(!s.dragging() && s.closing());
+    // Motion may have been coalesced. Apply the release coordinates too.
+    s.begin(area,{-910,390},1,0);
+    s.tick(110);
+    const auto start=s.fold();
+    CHECK(s.input(Action::leftDown,{-910,390},true,115).consume);
+    CHECK(s.input(Action::leftUp,{-610,390},false,120).repaint);
+    CHECK(s.held() && !s.dragging() && s.fold().depth>start.depth+250);
+
+    // Catch a press at the trigger point before the opening animation reaches
+    // the pointer. Never send that click through to the front application.
+    s.begin(area,{-910,390},1,0);
+    CHECK(s.tick(5) && !s.fold().revealed({-910,390}));
+    CHECK(s.input(Action::leftDown,{-910,390},false,6).consume && s.dragging());
+    CHECK(s.input(Action::leftUp,{-700,390},false,30).repaint);
+    CHECK(s.held() && s.fold().depth>start.depth+190);
+    s.release(40);
+    CHECK(s.tick(260) && !s.active());
+}
+
+void stationary() {
+    Session s;
+    s.begin(area,{-1099,81},1,0);
+    CHECK(s.tick(150));
+    CHECK(s.press({-1099,81}));
+    auto motion=[&](Point p) {return s.input(Action::motion,p,false,160).repaint;};
+    CHECK(!motion({-1098,82})); // still inside the drag threshold
+    CHECK(motion({-720,450}));
+    CHECK(!motion({-720,450}));
+    CHECK(motion({-721,450}));
+    CHECK(motion({-50,450}));
+    CHECK(!motion({120,450})); // both positions clamp to the same edge
+    CHECK(motion({-330,450}));
+    CHECK(s.input(Action::leftUp,{-330,450},true,170).consume);
+    CHECK(!s.tick(171));
+    s.dismiss(172);
+    CHECK(s.tick(200));
+    CHECK(!s.tick(200));
+    CHECK(s.tick(373) && !s.active());
+}
+
+void bounds() {
+    // A diagonal pull has a triangular flap. A full-width upload would
+    // carry mostly transparent pixels beyond its two free edges.
+    const Rect screen{0,0,1920,1080};
+    auto diagonal=drag(screen,{0,0},{801,800},1);
+    auto box=diagonal.band();
+    CHECK(box.w<1000 && box.h<1000);
+    // Exercise the real material, including the thin rim and both shadows,
+    // independently of the optimized scan line limits and pixel writer.
+    const Rect a{-391,-78,379,251};
+    for(Point c:{Point{-391,-78},Point{-12,-78},Point{-391,173},Point{-12,173}}) {
+        for(Point p:{Point{-140,130},Point{-220,92},Point{-390,172},Point{-13,-77},
+                     Point{-20,159},Point{-390,45},Point{-391,42},Point{-218,173}}) {
+            for(auto f:{drag(a,c,p,0.5),drag(a,c,p,2),drag(a,c,p,1.25).scaled(.18),
+                        quick(a,p,1.5),quick(a,p,.75).scaled(.2)}) {
+                if(f.depth<=0) continue;
+                auto b=f.band();
+                CHECK(b.empty() || intersect(a,b)==b);
+                const int stride=b.w+3;
+                std::vector<uint32_t> buffer(size_t(stride)*b.h,0xfefefefe);
+                if(!b.empty()) f.raster(b,buffer.data(),stride);
+                for(int y=a.y;y<a.bottom();y++) {
+                    for(int x=a.x;x<a.right();x++) {
+                        const Point sample{x+.5,y+.5};
+                        const auto ref=f.ink(sample);
+                        const auto pixel=b.contains(sample)?buffer[(y-b.y)*stride+x-b.x]:0u;
+                        CHECK((pixel>>24)==(ref>>24));
+                        for(unsigned shift: {0u,8u,16u})
+                            CHECK(std::abs(int((pixel>>shift)&255)-int((ref>>shift)&255))<=1);
+                    }
+                }
+                for(int y=0;y<b.h;y++) CHECK(buffer[y*stride+b.w]==0xfefefefe);
+            }
+        }
+    }
+}
+
 void retina() {
     const Rect frame{-1200,-200,840,630};
     CHECK((localBottomUp({-1170,-140,250,170},frame)==Rect{30,400,250,170}));
@@ -348,7 +517,8 @@ int main(int argc, char** argv) {
 #define CASE(name) if (std::string_view(argv[1]) == #name) { name(); return 0; }
         CASE(nearest) CASE(corners) CASE(clipped) CASE(lighting) CASE(tiles)
         CASE(pin) CASE(restore) CASE(wheel) CASE(swipe) CASE(chord) CASE(privacy) CASE(repeat)
-        CASE(config) CASE(input) CASE(band) CASE(retina)
+        CASE(config) CASE(input) CASE(band) CASE(retina) CASE(bounds) CASE(stationary) CASE(resize)
+        CASE(composition)
         throw std::runtime_error(std::string(argv[1]) + " unknown case");
     } catch(const std::exception& e) {
         std::cerr << e.what() << "\n";
