@@ -143,6 +143,7 @@ public:
         }
         Bool detect=False;
         XkbSetDetectableAutoRepeat(d_,True,&detect);
+        detectableRepeat_=detect;
         std::cerr<<"PaperPeek · "<<settings_.chord.str()<<" · "<<config_<<"\n";
         while(true) {
             while(XPending(d_)) {
@@ -182,7 +183,8 @@ private:
     Settings settings_;
     fs::path config_=configFile();
     int watch_=-1,signals_=-1;
-    bool pointerGrab_{},escGrab_{},dirty_{};
+    bool pointerGrab_{},escGrab_{},dirty_{},detectableRepeat_{};
+    unsigned triggerDown_{};
     unsigned buttons_{};
     double buttonCheckAt_{};
     double due_{},checkAt_{},nextFrame_{};
@@ -397,10 +399,24 @@ private:
                 }
             }
         }
+        // A held shortcut can outlive the preview (click, Escape, or loss
+        // of a source). Only a real release rearms the shortcut. Older X
+        // servers may encode a repeat as a release/press at the same time.
+        if(e.type==KeyRelease && e.xkey.keycode==triggerDown_) {
+            if(!detectableRepeat_ && XPending(d_)) {
+                XEvent next{};
+                XPeekEvent(d_,&next);
+                if(next.type==KeyPress && next.xkey.keycode==triggerDown_ &&
+                   next.xkey.time==e.xkey.time) return;
+            }
+            triggerDown_=0;
+        }
         if(e.type==KeyPress) {
-            if(int(e.xkey.keycode)==trigger_.code)
+            if(int(e.xkey.keycode)==trigger_.code) {
+                if(triggerDown_==e.xkey.keycode) return;
+                triggerDown_=e.xkey.keycode;
                 start({double(e.xkey.x_root),double(e.xkey.y_root)});
-            else if(int(e.xkey.keycode)==esc_.code) {session_.dismiss(now());due_=0;}
+            } else if(int(e.xkey.keycode)==esc_.code) {session_.dismiss(now());due_=0;}
             return;
         }
         if(!session_.active()) return;
@@ -431,10 +447,10 @@ private:
             auto r=session_.input(action,p,covered,now(),b==6?-120:120);
             if(r.consume && action==Action::wheel && session_.scroll(b==4?120:-120,stack_.size()))
                 dirty_=true;
-            if(session_.pinned() && pointerGrab_) {
-                releasePointer();
-                XUngrabKeyboard(d_,CurrentTime);
-            }
+            // XGrabKey ends the keyboard grab on the trigger's own release.
+            // Ending it early would turn auto-repeat into a fresh shortcut
+            // and prevent us from reliably receiving the real release.
+            if(session_.pinned() && pointerGrab_) releasePointer();
             dirty_|=r.repaint;
         }
     }

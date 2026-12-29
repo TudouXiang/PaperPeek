@@ -112,6 +112,9 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME x11.stacked COMMAND ${XVFB_RUN} -a -s "-screen 0 1920x1080x24 -nolisten tcp"
              $<TARGET_FILE:x11_tests> $<TARGET_FILE:paperpeek> --stacked)
     set_tests_properties(x11.stacked PROPERTIES TIMEOUT 30 ENVIRONMENT "PAPERPEEK_TEST_DISPLAY=isolated")
+    add_test(NAME x11.autorepeat COMMAND ${XVFB_RUN} -a -s "-screen 0 1920x1080x24 -nolisten tcp"
+             $<TARGET_FILE:x11_tests> $<TARGET_FILE:paperpeek> --autorepeat)
+    set_tests_properties(x11.autorepeat PROPERTIES TIMEOUT 30 ENVIRONMENT "PAPERPEEK_TEST_DISPLAY=isolated")
     if(TARGET X11::Xdamage)
       target_link_libraries(x11_tests PRIVATE X11::Xdamage)
       target_compile_definitions(x11_tests PRIVATE PAPERPEEK_XDAMAGE)

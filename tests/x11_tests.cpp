@@ -1,4 +1,5 @@
 #include "check.hpp"
+#include <X11/XKBlib.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
@@ -231,6 +232,51 @@ void repeat(Fixture& app) {
              <<" rssKiB="<<residentKiB(app.child)<<std::endl;
     CHECK(app.shutdown());
 }
+void autorepeat(Fixture& app) {
+    // Use the isolated server's own typematic settings. Do not change the
+    // repeat rate or synthesize additional presses to stand in for a hold.
+    unsigned delay=0,interval=0;
+    CHECK(XkbGetAutoRepeatRate(d,XkbUseCoreKbd,&delay,&interval));
+    const auto hold=std::chrono::milliseconds(delay+4*interval+250);
+    combo(true);
+    CHECK(until([]{return pixel()==blue;}));
+    button(1,true);
+    point(px,y+height-70);
+    CHECK(until([]{return pixel(px,y+330)==blue;}));
+    button(1,false);
+    std::this_thread::sleep_for(hold);
+    click(2);
+    // Leave the original shortcut down while the pinned preview is visible.
+    std::this_thread::sleep_for(hold);
+    combo(false);
+    std::this_thread::sleep_for(300ms);
+    CHECK(pixel(px,y+330)==blue);
+    checkFocus();
+    checkNoButtons("pin with shortcut held");
+    XEvent e{};
+    while(XCheckWindowEvent(d,field,KeyPressMask,&e))
+        CHECK(e.xkey.keycode!=XKeysymToKeycode(d,XK_p));
+    key(XK_a,true);key(XK_a,false);
+    CHECK(until([&]{return XCheckWindowEvent(d,field,KeyPressMask,&e) &&
+                           e.xkey.keycode==XKeysymToKeycode(d,XK_a);}));
+    // One fresh press toggles off. Its repeats must not open a new session.
+    point(px,py);
+    combo(true);
+    CHECK(until([]{return pixel()==red;}));
+    std::this_thread::sleep_for(hold);
+    CHECK(pixel()==red);
+    combo(false);
+    combo(true);
+    CHECK(until([]{return pixel()==blue;}));
+    click(1);
+    CHECK(until([]{return pixel()==red;}));
+    std::this_thread::sleep_for(hold);
+    CHECK(pixel()==red);
+    combo(false);
+    checkNoButtons("dismiss with shortcut held");
+    checkFocus();
+    CHECK(app.shutdown());
+}
 void stacked(Fixture& app) {
     XMoveResizeWindow(d,middle,x-20,y+120,264,300);
     point(x+148,y+248);
@@ -334,6 +380,7 @@ void exercise(char* binary,const std::string& mode,int dpi) {
     CHECK(pixel()==red);
     app.start(binary);
     if(mode=="--repeat") {repeat(app);return;}
+    if(mode=="--autorepeat") {autorepeat(app);return;}
     if(mode=="--stacked") {stacked(app);return;}
 #ifdef PAPERPEEK_XDAMAGE
     if(mode=="--changes") {changes(app);return;}
@@ -548,7 +595,7 @@ void exercise(char* binary,const std::string& mode,int dpi) {
 } // namespace
 int main(int argc,char** argv) {
     const std::string mode=argc>=3?argv[2]:"";
-    bool special=mode=="--repeat" || mode=="--stacked";
+    bool special=mode=="--repeat" || mode=="--stacked" || mode=="--autorepeat";
 #ifdef PAPERPEEK_XDAMAGE
     special|=mode=="--changes";
 #endif
