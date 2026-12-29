@@ -318,6 +318,10 @@ void checkTestDesktop() {
 void fixture() {
     checkTestDesktop();
     Sample bottom(green,true),under(blue,true),front(red,true);
+    // Keep part of the back window visible in every stress cycle. This
+    // exercises thumbnail registration and teardown for both sources.
+    CHECK(SetWindowPos(under.hwnd,nullptr,area.x+88,area.y,area.w-176,area.h,
+                       SWP_NOACTIVATE|SWP_NOZORDER));
     HWND edit=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE,90,210,260,35,
                               front.hwnd,reinterpret_cast<HMENU>(INT_PTR(10)),GetModuleHandleW(nullptr),nullptr);
     CHECK(edit);
@@ -408,6 +412,8 @@ void repeated() {
     auto sibling=[](HWND w){return GetWindow(w,GW_HWNDNEXT);};
     HWND under=sibling(front),bottom=sibling(under),edit=GetDlgItem(front,10);
     CHECK(edit && under && bottom);
+    const auto original=bounds(under);
+    CHECK(original.w==area.w-176);
     for(HWND w:{front,under,bottom,edit}) {
         DWORD pid{};
         GetWindowThreadProcessId(w,&pid);
@@ -440,6 +446,12 @@ void repeated() {
             app.mouse(Action::motion,{230,230},t+137);
             CHECK(app.advance(t+143,true));
             CHECK(app.mouse(Action::leftUp,{230,230},t+153));
+        } else if(i%3==2) {
+            CHECK(app.mouse(Action::leftDown,p,t+130) && app.dragging());
+            app.mouse(Action::motion,{235,221},t+137);
+            CHECK(app.advance(t+143,true));
+            CHECK(app.mouse(Action::leftUp,p,t+153));
+            CHECK(app.advance(t+156,true) && !app.dragging());
         }
         if(i%2==0) {
             CHECK(app.mouse(Action::middleDown,p,t+158));
@@ -454,7 +466,7 @@ void repeated() {
         CHECK(!app.advance(t+420,false));
         CHECK(!app.active() && !FindWindowW(L"PaperPeek.Surface",nullptr));
         checkFocus();
-        CHECK(bounds(front)==area && bounds(under)==area && bounds(bottom)==area);
+        CHECK(bounds(front)==area && bounds(under)==original && bounds(bottom)==area);
         CHECK(sibling(front)==under && sibling(under)==bottom);
         if(i%100==0) {
             settle();

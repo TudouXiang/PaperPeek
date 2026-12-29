@@ -60,11 +60,11 @@ jobs:
         if: runner.os == 'macOS' && github.repository == 'TudouXiang/PaperPeek' && github.event_name == 'push' && contains(github.event.head_commit.message, '[mac-intel]')
         run: |
           test "$(uname -m)" = x86_64
-          url=https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.3/PaperPeek-macos-universal.zip
-          curl -fsSL --retry 2 --max-time 45 "$url" -o build/preview3.zip
-          echo '6d55d811c9ebc8b8dcf2c1e8dd7e7ce898a7417d195ae19b2ba155a738bc43b5  build/preview3.zip' | shasum -a 256 -c -
-          ditto -x -k build/preview3.zip build/preview3
-          app=build/preview3/PaperPeek/PaperPeek.app
+          url=https://github.com/TudouXiang/PaperPeek/releases/download/v0.1.0-preview.6/PaperPeek-macos-universal.zip
+          curl -fsSL --retry 2 --max-time 45 "$url" -o build/preview6.zip
+          echo 'e21f41478f6adec28f835a90c38ce51ee481dc55d5b35daaf3c3dc685885b369  build/preview6.zip' | shasum -a 256 -c -
+          ditto -x -k build/preview6.zip build/preview6
+          app=build/preview6/PaperPeek/PaperPeek.app
           lipo "$app/Contents/MacOS/PaperPeek" -verify_arch arm64 x86_64
           codesign --verify --strict "$app"
           "$app/Contents/MacOS/PaperPeek" --self-check

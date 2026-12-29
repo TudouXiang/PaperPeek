@@ -185,6 +185,13 @@ void repeat(Fixture& app) {
             int sx=x+((corner&1)?width-168:168),sy=y+((corner&2)?height-75:75);
             CHECK(until([&]{return pixel(sx,sy)==blue;}));
             button(1,false);
+        } else if(mode==2) {
+            button(1,true);
+            point(px,y+height-70);
+            CHECK(until([]{return pixel(px,y+330)==blue;}));
+            point(px,py);
+            button(1,false);
+            CHECK(until([]{return pixel(px,y+330)==red;}));
         }
         if(mode>=2) click(mode==4?6:2);
         combo(false);
